@@ -126,10 +126,10 @@ app.get("/session/:id/retrieve", async (c) => {
 });
 
 app.get("/oauth/callback", async (c) => {
-  const code = c.req.query("code");
+  const authorizationCode = c.req.query("code");
   const state = c.req.query("state");
 
-  if (!code || !state) {
+  if (!authorizationCode || !state) {
     return c.text("Missing OAuth parameters", 400);
   }
 
@@ -178,7 +178,7 @@ app.get("/oauth/callback", async (c) => {
       body: new URLSearchParams({
         client_id: c.env.MAL_CLIENT_ID,
         grant_type: "authorization_code",
-        code,
+        code: authorizationCode,
         code_verifier: session.codeVerifier,
         redirect_uri: session.redirectURL,
       }),
