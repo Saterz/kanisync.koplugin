@@ -250,7 +250,7 @@ function Kanisync:refreshAniListUser(completion_callback)
     end
 
     NetworkMgr:runWhenOnline(function()
-        local user, error = self.api:getUser()
+        local user, error = self.api.anilist:getUser()
         if error then
             logger.err("Kanisync | Could not retrieve AniList user: ", error)
             completion_callback()
@@ -390,7 +390,7 @@ function Kanisync:linkBookToAniList(search_query)
         UIManager:close(loading_widget)
     end
     UIManager:tickAfterNext(function()
-        local media_list, error = self.api:searchMedia(search_query)
+        local media_list, error = self.api.anilist:searchMedia(search_query)
 
         if not media_list then
             UIManager:close(loading_widget)
