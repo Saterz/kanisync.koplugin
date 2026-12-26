@@ -4,10 +4,10 @@ local JSON = require("rapidjson")
 
 local Common = require("api/ks_api_common")
 
-local AniListApi = {}
-AniListApi.__index = AniListApi
+local AniListAPI = {}
+AniListAPI.__index = AniListAPI
 
-function AniListApi:new(token, filter_adult_content)
+function AniListAPI:new(token, filter_adult_content)
     local obj = setmetatable({}, self)
     obj:init(token, filter_adult_content)
     return obj
@@ -15,7 +15,7 @@ end
 
 ---@param token string
 ---@param filter_adult_content boolean
-function AniListApi:init(token, filter_adult_content)
+function AniListAPI:init(token, filter_adult_content)
     self.token = token
     self.filter_adult_content = filter_adult_content ~= false
 end
@@ -25,7 +25,7 @@ end
 ---@return table response
 ---@return nil error
 ---@overload fun(query: string, variables?: table): nil, string
-function AniListApi:request(query, variables)
+function AniListAPI:request(query, variables)
     local url = "https://graphql.anilist.co"
 
     local payload = {
@@ -74,7 +74,7 @@ function AniListApi:request(query, variables)
     end
 end
 
-function AniListApi:getMedia(media_id)
+function AniListAPI:getMedia(media_id)
     local query = [[
   query ($id: Int!, $isAdult: Boolean) {
     Media(id: $id, type: MANGA, isAdult: $isAdult) {
@@ -147,7 +147,7 @@ end
 ---@return table response
 ---@return nil error
 ---@overload fun(query: string, variables?: table): nil, string
-function AniListApi:searchMedia(search_query)
+function AniListAPI:searchMedia(search_query)
     local query = [[
   query ($search: String!, $isAdult: Boolean) {
     Page(page: 1, perPage: 15) {
@@ -221,7 +221,7 @@ end
 ---@return table response
 ---@return nil error
 ---@overload fun(query: string, variables?: table): nil, string
-function AniListApi:getUser()
+function AniListAPI:getUser()
     local query = [[
   query {
     Viewer {
@@ -251,7 +251,7 @@ end
 ---@param values MediaListUpdateValues Fields to update
 ---@return table|nil result Updated MediaList entry
 ---@return string|nil error_message Request or response error
-function AniListApi:updateMediaList(list_entry_id, media_id, values)
+function AniListAPI:updateMediaList(list_entry_id, media_id, values)
     if list_entry_id == nil and media_id == nil then
         return nil, "A list entry ID or media ID is required"
     end
@@ -352,4 +352,4 @@ function AniListApi:updateMediaList(list_entry_id, media_id, values)
     return result.data.SaveMediaListEntry, nil
 end
 
-return AniListApi
+return AniListAPI

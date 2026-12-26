@@ -2,7 +2,7 @@ local https = require("ssl.https")
 local ltn12 = require("ltn12")
 -- local logger = require("logger")
 
-local AniListApi = require("api/anilist/ks_anilist_api")
+local AniListAPI = require("api/anilist/ks_anilist_api")
 
 ---@class KanisyncApi
 ---@field token string User provided AniList token
@@ -20,7 +20,7 @@ end
 function KanisyncApi:init(token, filter_adult_content)
     self.token = token
     self.filter_adult_content = filter_adult_content ~= false
-    self.anilist = AniListApi:new(token, filter_adult_content)
+    self.anilist = AniListAPI:new(token, filter_adult_content)
 end
 
 ---@param image_url string
