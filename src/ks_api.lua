@@ -1,6 +1,5 @@
 local https = require("ssl.https")
 local ltn12 = require("ltn12")
-local JSON = require("rapidjson")
 -- local logger = require("logger")
 
 local AniListApi = require("api/anilist/ks_anilist_api")
