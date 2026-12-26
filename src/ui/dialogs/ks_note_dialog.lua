@@ -30,7 +30,7 @@ function NoteDialog.show(plugin, anilist_data, user_list_entry, hasNotes)
                         local query = dialog:getInputText()
                         UIManager:close(dialog)
                         NetworkMgr:runWhenOnline(function()
-                            local result, error = plugin.api:updateMediaList(user_list_entry.id,
+                            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id,
                                 anilist_data.id, { notes = query })
                             if error or not result then
                                 Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
