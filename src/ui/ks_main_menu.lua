@@ -6,7 +6,6 @@ local T = ffiUtil.template
 
 local Messages = require("ui/ks_messages")
 local SettingsMenu = require("ui/menus/ks_settings_menu")
-local TokenDialog = require("ui/dialogs/ks_token_dialog")
 local EntryMenu = require("ui/menus/ks_entry_menu")
 
 local MainMenu = {}
@@ -14,17 +13,10 @@ local MainMenu = {}
 ---@param plugin Kanisync
 ---@param anilist_data KanisyncEntry?
 function MainMenu.main_menu(plugin, anilist_data)
-    local user = plugin.user
+    local user = plugin.anilist_user
 
     local menu = {}
-    if not plugin:hasAniListToken() then
-        table.insert(menu, {
-            text = _("Token not found"),
-            callback = function()
-                TokenDialog.updateTokenDialog(plugin)
-            end,
-        })
-    else
+    if plugin.auth:hasToken("anilist") then
         if user then
             table.insert(menu, {
                 text = T(_("Connected as %1"), user.name),
@@ -54,7 +46,7 @@ function MainMenu.main_menu(plugin, anilist_data)
                 callback = function()
                     local loading = Messages.showMessage(_("Verifying token..."))
                     UIManager:tickAfterNext(function()
-                        plugin:refreshAniListUser(function()
+                        plugin.auth:refreshUser("anilist", function()
                             UIManager:close(loading)
                         end)
                     end)

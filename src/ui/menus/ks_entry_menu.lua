@@ -29,7 +29,7 @@ function EntryMenu.manageEntry(plugin, anilist_data)
             callback = function()
                 NetworkMgr:runWhenOnline(function()
                     local id = anilist_data.id
-                    local media, error = plugin.api:getMedia(id)
+                    local media, error = plugin.api.anilist:getMedia(id)
                     if error or not media then
                         Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
                         return
@@ -62,7 +62,7 @@ function EntryMenu.manageEntry(plugin, anilist_data)
                     _("Score: %1 / %2"),
                     user_list_entry.score,
                     plugin.score_formats[
-                    plugin.user.mediaListOptions.scoreFormat
+                    plugin.anilist_user.mediaListOptions.scoreFormat
                     ].maximum
                 )
                 or _("Score: Not rated"),

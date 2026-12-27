@@ -3,6 +3,7 @@ local ltn12 = require("ltn12")
 local JSON = require("rapidjson")
 
 local Common = require("api/ks_api_common")
+local Constants = require("ks_constants")
 
 local AniListAPI = {}
 AniListAPI.__index = AniListAPI
@@ -26,8 +27,6 @@ end
 ---@return nil error
 ---@overload fun(query: string, variables?: table): nil, string
 function AniListAPI:request(query, variables)
-    local url = "https://graphql.anilist.co"
-
     local payload = {
         query = query,
         variables = variables or {}
@@ -46,7 +45,7 @@ function AniListAPI:request(query, variables)
     end
 
     local res, code = https.request({
-        url = url,
+        url = Constants.ANILIST_API_URL,
         method = "POST",
         headers = headers,
         source = ltn12.source.string(body),

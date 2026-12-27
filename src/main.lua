@@ -6,61 +6,18 @@ A KOReader plugin to sync your reading progress with AniList
 
 -- local Dispatcher = require("dispatcher")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
-local DataStorage = require("datastorage")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local LuaSettings = require("luasettings")
 local NetworkMgr = require("ui/network/manager")
 local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
-local T = ffiUtil.template
 local _ = require("gettext")
 
+local Auth = require("ks_auth")
+local Constants = require("ks_constants")
 local KanisyncUI = require("ks_ui")
-local KanisyncApi = require("ks_api")
-
-local LEGACY_SETTINGS_PATH = DataStorage:getSettingsDir() .. "/kanisync_settings.lua"
-local SETTINGS_DIR = DataStorage:getSettingsDir() .. "/Kanisync"
-local SETTINGS_PATH = SETTINGS_DIR .. "/settings.lua"
-local ANILIST_TOKEN_PATH = SETTINGS_DIR .. "/anilist_token.key"
-local MAL_TOKEN_PATH = SETTINGS_DIR .. "/mal_token.key"
-
-local SCORE_FORMATS = {
-    POINT_100 = {
-        minimum = 0,
-        maximum = 100,
-        step = 1,
-        label = "100-point",
-    },
-    POINT_10_DECIMAL = {
-        minimum = 0,
-        maximum = 10,
-        step = 0.1,
-        label = "10-point decimal",
-    },
-    POINT_10 = {
-        minimum = 0,
-        maximum = 10,
-        step = 1,
-        label = "10-point",
-    },
-    POINT_5 = {
-        minimum = 0,
-        maximum = 5,
-        step = 1,
-        label = "5-star",
-    },
-    POINT_3 = {
-        minimum = 0,
-        maximum = 3,
-        step = 1,
-        label = "3-point smiley",
-    },
-}
-
-local function trim(value)
-    return value:match("^%s*(.-)%s*$")
-end
+local KanisyncAPI = require("ks_api")
 
 ---@class Kanisync
 ---@field ui table KOReader UI instance injected by PluginLoader
@@ -77,87 +34,41 @@ local Kanisync = WidgetContainer:extend {
 --
 
 function Kanisync.migrateSettings()
-    local settings_file = io.open(SETTINGS_PATH, "rb")
+    local settings_file = io.open(Constants.SETTINGS_PATH, "rb")
 
     if settings_file then
         settings_file:close()
     else
-        local legacy_settings_file = io.open(LEGACY_SETTINGS_PATH, "rb")
+        local legacy_settings_file = io.open(Constants.LEGACY_SETTINGS_PATH, "rb")
 
         if legacy_settings_file then
             local content = legacy_settings_file:read("*a")
             legacy_settings_file:close()
 
-            local new_settings_file = assert(io.open(SETTINGS_PATH, "wb"))
+            local new_settings_file = assert(io.open(Constants.SETTINGS_PATH, "wb"))
             new_settings_file:write(content)
             new_settings_file:close()
 
-            local success, err = os.remove(LEGACY_SETTINGS_PATH)
+            local success, err = os.remove(Constants.LEGACY_SETTINGS_PATH)
             if not success then
                 logger.warn("Kanisync | Could not delete legacy settings file during migration" .. tostring(err))
             end
         end
     end
 
-    local anilist_token_file = io.open(ANILIST_TOKEN_PATH, "rb")
+    local anilist_token_file = io.open(Constants.ANILIST_TOKEN_PATH, "rb")
     if anilist_token_file then
         anilist_token_file:close()
     else
-        local settings = LuaSettings:open(SETTINGS_PATH)
+        local settings = LuaSettings:open(Constants.SETTINGS_PATH)
         local anilist_api_key = settings:readSetting("anilist_token")
         if anilist_api_key then
-            local new_anilist_token_file = assert(io.open(ANILIST_TOKEN_PATH, "wb"))
+            local new_anilist_token_file = assert(io.open(Constants.ANILIST_TOKEN_PATH, "wb"))
             new_anilist_token_file:write(anilist_api_key)
             new_anilist_token_file:close()
             settings:delSetting("anilist_token"):flush()
         end
     end
-end
-
----Returns the AniList token from the `anilist_token.key` file.
----@return string?
-local function getAniListToken()
-    local anilist_token_file = io.open(ANILIST_TOKEN_PATH, "r")
-    if anilist_token_file then
-        local anilist_token = anilist_token_file:read("*a")
-        anilist_token_file:close()
-
-        if anilist_token then
-            anilist_token = trim(anilist_token)
-        end
-
-        if anilist_token and anilist_token ~= "" then
-            return anilist_token
-        else
-            logger.warn("Kanisync | No token found in anilist_token.key")
-            return
-        end
-    end
-
-    logger.info("Kanisync | anilist_token.key is missing")
-end
-
----Returns the MyAnimeList token from the `mal_token.key` file.
----@return string?
-local function getMALToken()
-    local mal_token_file = io.open(MAL_TOKEN_PATH, "r")
-    if mal_token_file then
-        local mal_token = mal_token_file:read("*a")
-        mal_token_file:close()
-
-        if mal_token then
-            mal_token = trim(mal_token)
-        end
-
-        if mal_token and mal_token ~= "" then
-            return mal_token
-        else
-            logger.warn("Kanisync | No token found in mal_token.key")
-            return
-        end
-    end
-
-    logger.info("Kanisync | mal_token.key is missing")
 end
 
 function Kanisync:init()
@@ -171,17 +82,19 @@ function Kanisync:init()
         self:prioritizeEndOfBookHandler()
     end)
 
-    if lfs.attributes(SETTINGS_DIR, "mode") ~= "directory" then
-        assert(lfs.mkdir(SETTINGS_DIR))
+    if lfs.attributes(Constants.SETTINGS_DIR, "mode") ~= "directory" then
+        assert(lfs.mkdir(Constants.SETTINGS_DIR))
     end
     self.migrateSettings()
-    self.settings = LuaSettings:open(SETTINGS_PATH)
+    self.settings = LuaSettings:open(Constants.SETTINGS_PATH)
 
-    self.anilist_token = getAniListToken()
-    self.mal_token = getMALToken()
+    self.auth = Auth:new(self)
+
+    self.anilist_token = self.auth:getToken("anilist")
+    self.mal_token = self.auth:getToken("mal")
 
     self.kanisync_ui = KanisyncUI:new(self)
-    self.score_formats = SCORE_FORMATS
+    self.score_formats = Constants.SCORE_FORMATS
 
     local filter_adult_content =
         self.settings:readSetting("filter_adult_content")
@@ -190,9 +103,10 @@ function Kanisync:init()
         filter_adult_content = true
     end
 
-    self.api = KanisyncApi:new(self.anilist_token, self.mal_token, filter_adult_content)
+    self.api = KanisyncAPI:new(self.anilist_token, self.mal_token, filter_adult_content)
 
-    self.user = self.settings:readSetting("anilist_user")
+    self.anilist_user = self.settings:readSetting("anilist_user")
+    self.mal_user = self.settings:readSetting("mal_user")
 end
 
 function Kanisync:addToMainMenu(menu_items)
@@ -203,16 +117,6 @@ function Kanisync:addToMainMenu(menu_items)
             return self.kanisync_ui:main_menu(self:getBookAniListData())
         end
     }
-end
-
----@return boolean
-function Kanisync:hasAniListToken()
-    return self.anilist_token ~= nil and self.anilist_token ~= ""
-end
-
----@return boolean
-function Kanisync:hasMALToken()
-    return self.mal_token ~= nil and self.mal_token ~= ""
 end
 
 function Kanisync:isBookOpen()
@@ -251,55 +155,6 @@ function Kanisync:prioritizeEndOfBookHandler()
     -- after ReaderStatus, so inserting at that index places us directly before it.
     table.remove(self.ui, plugin_index)
     table.insert(self.ui, status_index, self)
-end
-
-function Kanisync:setAniListToken(anilist_token)
-    anilist_token = trim(anilist_token)
-
-    local anilist_token_file = assert(io.open(ANILIST_TOKEN_PATH, "wb"))
-    anilist_token_file:write(anilist_token)
-    anilist_token_file:close()
-
-    self.anilist_token = anilist_token
-    self.api.anilist.token = anilist_token
-    self.user = nil
-    self.settings:delSetting("anilist_user"):flush()
-    if not self:hasAniListToken() then
-        self.kanisync_ui.ephemeralMessage(_("AniList token removed"))
-        return
-    end
-    local loading = self.kanisync_ui.showMessage(_("Verifying token..."))
-    UIManager:tickAfterNext(function()
-        self:refreshAniListUser(function()
-            UIManager:close(loading)
-        end)
-    end)
-end
-
-function Kanisync:refreshAniListUser(completion_callback)
-    if not self:hasAniListToken() then
-        self.user = nil
-        self.settings:delSetting("anilist_user"):flush()
-        completion_callback()
-        self.kanisync_ui.ephemeralMessage(_("No AniList access token is configured."))
-        return
-    end
-
-    NetworkMgr:runWhenOnline(function()
-        local user, error = self.api.anilist:getUser()
-        if error then
-            logger.err("Kanisync | Could not retrieve AniList user: ", error)
-            completion_callback()
-            self.kanisync_ui.ephemeralMessage("Could not retrieve AniList user")
-            return
-        end
-        self.user = user
-        self.settings:saveSetting("anilist_user", user):flush()
-        completion_callback()
-        self.kanisync_ui.ephemeralMessage(
-            T(_("Connected as %1"), user.name)
-        )
-    end)
 end
 
 ---@return KanisyncEntry?
@@ -507,7 +362,7 @@ function Kanisync:onReaderReady()
 
     local document = self.ui.document
     local file = document and ffiUtil.realpath(document.file)
-    if not self:hasAniListToken() or self:getBookAniListData() or not file then
+    if not self.auth:hasToken("anilist") or self:getBookAniListData() or not file then
         return
     end
 
@@ -591,7 +446,7 @@ local function isChapterTocEntry(toc_entry)
 end
 
 function Kanisync:handleChapterChange(toc_entry)
-    if not self:hasAniListToken() or not isChapterTocEntry(toc_entry) then
+    if not self.auth:hasToken("anilist") or not isChapterTocEntry(toc_entry) then
         return
     end
 
@@ -653,7 +508,7 @@ function Kanisync:onTocReset()
 end
 
 function Kanisync:onEndOfBook()
-    if self.end_of_book_handled or not self:hasAniListToken() then
+    if self.end_of_book_handled or not self.auth:hasToken("anilist") then
         return
     end
 
@@ -676,10 +531,10 @@ function Kanisync:onEndOfBook()
 end
 
 function Kanisync.deletePluginSettings()
-    if lfs.attributes(SETTINGS_DIR, "mode") ~= "directory" then
+    if lfs.attributes(Constants.SETTINGS_DIR, "mode") ~= "directory" then
         return true
     end
-    return ffiUtil.purgeDir(SETTINGS_DIR)
+    return ffiUtil.purgeDir(Constants.SETTINGS_DIR)
 end
 
 return Kanisync

@@ -41,7 +41,7 @@ function Progress.progressMenu(plugin, anilist_data)
                 local dialog = updateProgressSpinWidget("Chapter progress", "chapters", user_list_entry.progress,
                     anilist_data.chapters, function(spin)
                         NetworkMgr:runWhenOnline(function()
-                            local result, error = plugin.api:updateMediaList(user_list_entry.id, anilist_data.id,
+                            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
                                 { progress = spin.value })
                             if error or not result then
                                 Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
@@ -60,7 +60,7 @@ function Progress.progressMenu(plugin, anilist_data)
                 local dialog = updateProgressSpinWidget("Volume progress", "volumes", user_list_entry.progress_volumes,
                     anilist_data.volumes, function(spin)
                         NetworkMgr:runWhenOnline(function()
-                            local result, error = plugin.api:updateMediaList(user_list_entry.id, anilist_data.id,
+                            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
                                 { progressVolumes = spin.value })
                             if error or not result then
                                 Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
@@ -90,7 +90,7 @@ function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, clo
 
     local function updateProgress(values)
         NetworkMgr:runWhenOnline(function()
-            local result, error = plugin.api:updateMediaList(user_list_entry.id, anilist_data.id,
+            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
                 values)
             if error or not result then
                 Messages.ephemeralMessage(error or _("AniList returned an invalid response"))

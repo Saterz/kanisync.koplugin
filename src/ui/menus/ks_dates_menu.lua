@@ -21,7 +21,7 @@ function DatesMenu.datesReadMenu(plugin, anilist_data)
 
     local function updateDate(values, success_message)
         NetworkMgr:runWhenOnline(function()
-            local result, error = plugin.api:updateMediaList(user_list_entry.id, anilist_data.id,
+            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
                 values)
             if error or not result then
                 Messages.ephemeralMessage(error or _("AniList returned an invalid response"))

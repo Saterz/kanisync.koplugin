@@ -12,7 +12,7 @@ local ScoreDialog = {}
 
 ---@param plugin Kanisync
 function ScoreDialog.show(plugin, anilist_data, user_list_entry, hasScore)
-    local score_format_name = plugin.user.mediaListOptions.scoreFormat
+    local score_format_name = plugin.anilist_user.mediaListOptions.scoreFormat
     local score_format = plugin.score_formats[score_format_name]
     if not score_format then
         Messages.ephemeralMessage(_("Unable to determine your AniList score format."))
@@ -21,7 +21,7 @@ function ScoreDialog.show(plugin, anilist_data, user_list_entry, hasScore)
 
     local function saveScore(score)
         NetworkMgr:runWhenOnline(function()
-            local result, error = plugin.api:updateMediaList(user_list_entry.id, anilist_data.id,
+            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
                 { score = score })
             if error or not result then
                 Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
