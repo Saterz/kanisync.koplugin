@@ -48,7 +48,8 @@ function StatusMenu.updateStatusMenu(plugin, anilist_data)
         text = _("Save"),
         callback = function()
             NetworkMgr:runWhenOnline(function()
-                local result, error = plugin.api:updateMediaList(anilist_data.user_list_entry.id, anilist_data.id,
+                local result, error = plugin.api.anilist:updateMediaList(anilist_data.user_list_entry.id, anilist_data
+                    .id,
                     { status = selected_status })
                 if error or not result then
                     Messages.ephemeralMessage(error or _("AniList returned an invalid response"))

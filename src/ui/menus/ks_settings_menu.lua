@@ -16,8 +16,9 @@ function SettingsMenu.preferencesMenu(plugin)
         end,
         keep_menu_open = true,
         callback = function()
-            plugin.settings:flipNilOrTrue("filter_adult_content")
-            plugin.api.filter_adult_content = plugin.settings:nilOrTrue("filter_adult_content")
+            local filter = plugin.settings:flipNilOrTrue("filter_adult_content")
+            plugin.api.anilist.filter_adult_content = filter
+            plugin.api.mal.filter_adult_content = filter
             plugin.settings:flush()
         end,
     })

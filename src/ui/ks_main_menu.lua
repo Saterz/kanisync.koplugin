@@ -17,7 +17,7 @@ function MainMenu.main_menu(plugin, anilist_data)
     local user = plugin.user
 
     local menu = {}
-    if not plugin:hasToken() then
+    if not plugin:hasAniListToken() then
         table.insert(menu, {
             text = _("Token not found"),
             callback = function()

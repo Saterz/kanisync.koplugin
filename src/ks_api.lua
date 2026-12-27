@@ -3,24 +3,24 @@ local ltn12 = require("ltn12")
 -- local logger = require("logger")
 
 local AniListAPI = require("api/anilist/ks_anilist_api")
+local MyAnimeListAPI = require("api/myanimelist/ks_myanimelist_api")
 
 ---@class KanisyncApi
----@field token string User provided AniList token
 local KanisyncApi = {}
 KanisyncApi.__index = KanisyncApi
 
-function KanisyncApi:new(token, filter_adult_content)
+function KanisyncApi:new(anilist_token, mal_token, filter_adult_content)
     local obj = setmetatable({}, self)
-    obj:init(token, filter_adult_content)
+    obj:init(anilist_token, mal_token, filter_adult_content)
     return obj
 end
 
----@param token string
+---@param anilist_token string?
+---@param mal_token string?
 ---@param filter_adult_content boolean
-function KanisyncApi:init(token, filter_adult_content)
-    self.token = token
-    self.filter_adult_content = filter_adult_content ~= false
-    self.anilist = AniListAPI:new(token, filter_adult_content)
+function KanisyncApi:init(anilist_token, mal_token, filter_adult_content)
+    self.anilist = AniListAPI:new(anilist_token, filter_adult_content)
+    self.mal = MyAnimeListAPI:new(mal_token, filter_adult_content)
 end
 
 ---@param image_url string

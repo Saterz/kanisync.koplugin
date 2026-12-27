@@ -23,6 +23,7 @@ local LEGACY_SETTINGS_PATH = DataStorage:getSettingsDir() .. "/kanisync_settings
 local SETTINGS_DIR = DataStorage:getSettingsDir() .. "/Kanisync"
 local SETTINGS_PATH = SETTINGS_DIR .. "/settings.lua"
 local ANILIST_TOKEN_PATH = SETTINGS_DIR .. "/anilist_token.key"
+local MAL_TOKEN_PATH = SETTINGS_DIR .. "/mal_token.key"
 
 local SCORE_FORMATS = {
     POINT_100 = {
@@ -113,6 +114,52 @@ function Kanisync.migrateSettings()
     end
 end
 
+---Returns the AniList token from the `anilist_token.key` file.
+---@return string?
+local function getAniListToken()
+    local anilist_token_file = io.open(ANILIST_TOKEN_PATH, "r")
+    if anilist_token_file then
+        local anilist_token = anilist_token_file:read("*a")
+        anilist_token_file:close()
+
+        if anilist_token then
+            anilist_token = trim(anilist_token)
+        end
+
+        if anilist_token and anilist_token ~= "" then
+            return anilist_token
+        else
+            logger.warn("Kanisync | No token found in anilist_token.key")
+            return
+        end
+    end
+
+    logger.info("Kanisync | anilist_token.key is missing")
+end
+
+---Returns the MyAnimeList token from the `mal_token.key` file.
+---@return string?
+local function getMALToken()
+    local mal_token_file = io.open(MAL_TOKEN_PATH, "r")
+    if mal_token_file then
+        local mal_token = mal_token_file:read("*a")
+        mal_token_file:close()
+
+        if mal_token then
+            mal_token = trim(mal_token)
+        end
+
+        if mal_token and mal_token ~= "" then
+            return mal_token
+        else
+            logger.warn("Kanisync | No token found in mal_token.key")
+            return
+        end
+    end
+
+    logger.info("Kanisync | mal_token.key is missing")
+end
+
 function Kanisync:init()
     -- self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
@@ -130,24 +177,8 @@ function Kanisync:init()
     self.migrateSettings()
     self.settings = LuaSettings:open(SETTINGS_PATH)
 
-    local anilist_token_file = io.open(ANILIST_TOKEN_PATH, "r")
-    if anilist_token_file then
-        local token = anilist_token_file:read("*a")
-        anilist_token_file:close()
-
-        if token then
-            token = trim(token)
-        end
-
-        if token and token ~= "" then
-            self.token = token
-        else
-            logger.warn("Kanisync | No token found in anilist_token.key")
-        end
-    else
-        anilist_token_file = assert(io.open(ANILIST_TOKEN_PATH, "wb"))
-        anilist_token_file:close()
-    end
+    self.anilist_token = getAniListToken()
+    self.mal_token = getMALToken()
 
     self.kanisync_ui = KanisyncUI:new(self)
     self.score_formats = SCORE_FORMATS
@@ -159,7 +190,7 @@ function Kanisync:init()
         filter_adult_content = true
     end
 
-    self.api = KanisyncApi:new(self.token, filter_adult_content)
+    self.api = KanisyncApi:new(self.anilist_token, self.mal_token, filter_adult_content)
 
     self.user = self.settings:readSetting("anilist_user")
 end
@@ -175,8 +206,13 @@ function Kanisync:addToMainMenu(menu_items)
 end
 
 ---@return boolean
-function Kanisync:hasToken()
-    return self.token ~= nil and self.token ~= ""
+function Kanisync:hasAniListToken()
+    return self.anilist_token ~= nil and self.anilist_token ~= ""
+end
+
+---@return boolean
+function Kanisync:hasMALToken()
+    return self.mal_token ~= nil and self.mal_token ~= ""
 end
 
 function Kanisync:isBookOpen()
@@ -217,18 +253,18 @@ function Kanisync:prioritizeEndOfBookHandler()
     table.insert(self.ui, status_index, self)
 end
 
-function Kanisync:setAniListToken(token)
-    token = trim(token)
+function Kanisync:setAniListToken(anilist_token)
+    anilist_token = trim(anilist_token)
 
     local anilist_token_file = assert(io.open(ANILIST_TOKEN_PATH, "wb"))
-    anilist_token_file:write(token)
+    anilist_token_file:write(anilist_token)
     anilist_token_file:close()
 
-    self.token = token
-    self.api.token = token
+    self.anilist_token = anilist_token
+    self.api.anilist.token = anilist_token
     self.user = nil
     self.settings:delSetting("anilist_user"):flush()
-    if not self:hasToken() then
+    if not self:hasAniListToken() then
         self.kanisync_ui.ephemeralMessage(_("AniList token removed"))
         return
     end
@@ -241,7 +277,7 @@ function Kanisync:setAniListToken(token)
 end
 
 function Kanisync:refreshAniListUser(completion_callback)
-    if not self:hasToken() then
+    if not self:hasAniListToken() then
         self.user = nil
         self.settings:delSetting("anilist_user"):flush()
         completion_callback()
@@ -471,7 +507,7 @@ function Kanisync:onReaderReady()
 
     local document = self.ui.document
     local file = document and ffiUtil.realpath(document.file)
-    if not self:hasToken() or self:getBookAniListData() or not file then
+    if not self:hasAniListToken() or self:getBookAniListData() or not file then
         return
     end
 
@@ -555,7 +591,7 @@ local function isChapterTocEntry(toc_entry)
 end
 
 function Kanisync:handleChapterChange(toc_entry)
-    if not self:hasToken() or not isChapterTocEntry(toc_entry) then
+    if not self:hasAniListToken() or not isChapterTocEntry(toc_entry) then
         return
     end
 
@@ -617,7 +653,7 @@ function Kanisync:onTocReset()
 end
 
 function Kanisync:onEndOfBook()
-    if self.end_of_book_handled or not self:hasToken() then
+    if self.end_of_book_handled or not self:hasAniListToken() then
         return
     end
 
