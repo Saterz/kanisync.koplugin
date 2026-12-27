@@ -2,17 +2,12 @@ import { getCookie } from "hono/cookie";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { SessionStore } from "../session";
+import { createFailHandler } from "./common";
 
 export async function MALOAuthCallback(
   c: Context<{ Bindings: Env }>,
   sessionStore: () => DurableObjectStub<SessionStore>,
 ) {
-  const authorizationCode = c.req.query("code");
-  const state = c.req.query("state");
-  if (!authorizationCode || !state) {
-    return c.text("Missing OAuth parameters", 400);
-  }
-
   const sessionID = getCookie(c, "session-id");
   if (!sessionID) {
     return c.json(
@@ -42,29 +37,29 @@ export async function MALOAuthCallback(
     );
   }
 
+  const fail = createFailHandler(c, sessionStore, session);
+
+  const authorizationCode = c.req.query("code");
+  const state = c.req.query("state");
+  if (!authorizationCode || !state) {
+    return fail("Missing OAuth parameters", 400);
+  }
+
   if (!(await sessionStore().hasState(sessionID, state))) {
-    return c.json(
-      {
-        error:
-          "The returned authorization code doesn't match the active session.",
-      },
+    return fail(
+      "The returned authorization code doesn't match the active session.",
       400,
     );
   }
 
   if (!session.codeVerifier) {
-    return c.json(
-      {
-        error: "Missing code verifier",
-      },
-      500,
-    );
+    return fail("Missing code verifier", 500);
   }
 
-  const tokenURL = new URL(c.env.MAL_BASE_URL);
-  tokenURL.pathname = "/v1/oauth2/token";
-
   try {
+    const tokenURL = new URL(c.env.MAL_BASE_URL);
+    tokenURL.pathname = "/v1/oauth2/token";
+
     const response = await fetch(tokenURL, {
       method: "POST",
       headers: {
@@ -81,8 +76,8 @@ export async function MALOAuthCallback(
     });
 
     if (!response.ok) {
-      return c.json(
-        { error: `MAL token exchange failed` },
+      return fail(
+        "MAL token exchange failed",
         response.status as ContentfulStatusCode,
       );
     }
@@ -96,10 +91,8 @@ export async function MALOAuthCallback(
       body.refresh_token,
     );
   } catch {
-    return c.json(
-      {
-        error: "A network error occurred while exchanging the access token.",
-      },
+    return fail(
+      "A network error occurred while exchanging the access token.",
       502,
     );
   }

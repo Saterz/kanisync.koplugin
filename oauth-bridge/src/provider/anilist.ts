@@ -2,16 +2,12 @@ import type { Context } from "hono";
 import type { SessionStore } from "../session";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { createFailHandler } from "./common";
 
 export async function AniListOAuthCallback(
   c: Context<{ Bindings: Env }>,
   sessionStore: () => DurableObjectStub<SessionStore>,
 ) {
-  const authorizationCode = c.req.query("code");
-  if (!authorizationCode) {
-    return c.text("Missing authorization code", 400);
-  }
-
   const sessionID = getCookie(c, "session-id");
   if (!sessionID) {
     return c.json(
@@ -41,10 +37,17 @@ export async function AniListOAuthCallback(
     );
   }
 
-  const tokenURL = new URL(c.env.ANILIST_BASE_URL);
-  tokenURL.pathname = "/api/v2/oauth/token";
+  const fail = createFailHandler(c, sessionStore, session);
+
+  const authorizationCode = c.req.query("code");
+  if (!authorizationCode) {
+    return fail("Missing authorization code", 400);
+  }
 
   try {
+    const tokenURL = new URL(c.env.ANILIST_BASE_URL);
+    tokenURL.pathname = "/api/v2/oauth/token";
+
     const response = await fetch(tokenURL, {
       method: "POST",
       headers: {
@@ -61,8 +64,8 @@ export async function AniListOAuthCallback(
     });
 
     if (!response.ok) {
-      return c.json(
-        { error: `AniList token exchange failed` },
+      return fail(
+        "AniList token exchange failed",
         response.status as ContentfulStatusCode,
       );
     }
@@ -71,10 +74,8 @@ export async function AniListOAuthCallback(
 
     await sessionStore().setTokens(sessionID, body.access_token);
   } catch {
-    return c.json(
-      {
-        error: "A network error occurred while exchanging the access token.",
-      },
+    return fail(
+      "A network error occurred while exchanging the access token.",
       502,
     );
   }
