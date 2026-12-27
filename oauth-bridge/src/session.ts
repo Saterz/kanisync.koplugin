@@ -2,12 +2,13 @@ import { DurableObject } from "cloudflare:workers";
 
 export interface Session {
   ID: string;
+  provider: "anilist" | "mal";
   pollingSecretHash: string;
   pairingCode: string | null;
-  state: string | null;
-  codeVerifier: string;
   authorizationURL: string;
   redirectURL: string;
+  state?: string;
+  codeVerifier?: string;
   accessToken?: string;
   refreshToken?: string;
 }
@@ -48,7 +49,7 @@ export class SessionStore extends DurableObject<Env> {
     if (!session) return false;
 
     const hasState = session.state === state;
-    session.state = null;
+    session.state = undefined;
     await this.ctx.storage.put(key, session);
 
     return hasState;
@@ -57,7 +58,7 @@ export class SessionStore extends DurableObject<Env> {
   async setTokens(
     id: string,
     accessToken: string,
-    refreshToken: string,
+    refreshToken?: string,
   ): Promise<void> {
     const key = `session:${id}`;
     const session = await this.ctx.storage.get<Session>(key);

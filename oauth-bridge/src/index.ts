@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import { PairPage } from "./pair/index.tsx";
-import { getCookie, setCookie } from "hono/cookie";
+import { setCookie } from "hono/cookie";
 import { exports } from "cloudflare:workers";
 import { SessionStore } from "./session.ts";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { MALOAuthCallback } from "./provider/mal.ts";
+import { AniListOAuthCallback } from "./provider/anilist.ts";
 
 export { SessionStore };
 
@@ -41,27 +42,64 @@ function generatePairingCode(): string {
 }
 
 app.post("/session/new", async (c) => {
+  const provider = c.req.query("provider");
+  if (!provider) {
+    return c.json(
+      {
+        error: "A provider is required",
+      },
+      400,
+    );
+  } else if (provider !== "anilist" && provider !== "mal") {
+    return c.json(
+      {
+        error: "Invalid provider",
+      },
+      400,
+    );
+  }
+
   const sessionID = crypto.randomUUID();
   const pollingSecret = generateSecret();
   const pollingSecretHash = await hashSecret(pollingSecret);
   const pairingCode = generatePairingCode();
-  const state = generateSecret();
-  const codeVerifier = generateSecret();
+  let state: string | undefined;
+  let codeVerifier: string | undefined;
 
   const currentURLOrigin = new URL(c.req.url).origin;
-  const redirectURL = String(new URL(currentURLOrigin + "/oauth/callback"));
+  const redirectURL = String(
+    new URL(currentURLOrigin + `/oauth/callback/${provider}`),
+  );
 
-  const authorizationURL = new URL(c.env.MAL_BASE_URL);
-  authorizationURL.pathname = "/v1/oauth2/authorize";
-  authorizationURL.searchParams.set("response_type", "code");
-  authorizationURL.searchParams.set("client_id", c.env.MAL_CLIENT_ID);
-  authorizationURL.searchParams.set("state", state);
-  authorizationURL.searchParams.set("redirect_uri", redirectURL);
-  authorizationURL.searchParams.set("code_challenge", codeVerifier);
-  authorizationURL.searchParams.set("code_challenge_method", "plain");
+  let authorizationURL: URL;
+
+  switch (provider) {
+    case "anilist":
+      authorizationURL = new URL(c.env.ANILIST_BASE_URL);
+      authorizationURL.pathname = "/api/v2/oauth/authorize";
+      authorizationURL.searchParams.set("client_id", c.env.ANILIST_CLIENT_ID);
+      authorizationURL.searchParams.set("redirect_uri", redirectURL);
+      authorizationURL.searchParams.set("response_type", "code");
+      break;
+
+    case "mal":
+      state = generateSecret();
+      codeVerifier = generateSecret();
+
+      authorizationURL = new URL(c.env.MAL_BASE_URL);
+      authorizationURL.pathname = "/v1/oauth2/authorize";
+      authorizationURL.searchParams.set("response_type", "code");
+      authorizationURL.searchParams.set("client_id", c.env.MAL_CLIENT_ID);
+      authorizationURL.searchParams.set("state", state);
+      authorizationURL.searchParams.set("redirect_uri", redirectURL);
+      authorizationURL.searchParams.set("code_challenge", codeVerifier);
+      authorizationURL.searchParams.set("code_challenge_method", "plain");
+      break;
+  }
 
   await sessionStore().create({
     ID: sessionID,
+    provider,
     pollingSecretHash,
     pairingCode,
     state,
@@ -98,7 +136,7 @@ app.get("/session/:id/retrieve", async (c) => {
 
   if (
     !pollingSecret ||
-    (await hashSecret(pollingSecret)) !== session?.pollingSecretHash
+    (await hashSecret(pollingSecret)) !== session.pollingSecretHash
   ) {
     return c.json(
       {
@@ -108,7 +146,7 @@ app.get("/session/:id/retrieve", async (c) => {
     );
   }
 
-  if (session.accessToken && session.refreshToken) {
+  if (session.accessToken) {
     await sessionStore().delete(sessionID);
     return c.json(
       {
@@ -125,90 +163,12 @@ app.get("/session/:id/retrieve", async (c) => {
   return c.body(null);
 });
 
-app.get("/oauth/callback", async (c) => {
-  const authorizationCode = c.req.query("code");
-  const state = c.req.query("state");
+app.get("/oauth/callback/anilist", async (c) => {
+  return AniListOAuthCallback(c, sessionStore);
+});
 
-  if (!authorizationCode || !state) {
-    return c.text("Missing OAuth parameters", 400);
-  }
-
-  const sessionID = getCookie(c, "session-id");
-
-  if (!sessionID) {
-    return c.json(
-      {
-        error: "No active session. Pair the device first.",
-      },
-      401,
-    );
-  }
-
-  if (!(await sessionStore().hasState(sessionID, state))) {
-    return c.json(
-      {
-        error:
-          "The returned authorization code doesn't match the active session.",
-      },
-      400,
-    );
-  }
-
-  const session = await sessionStore().get(sessionID);
-
-  if (!session) {
-    return c.json(
-      {
-        error: "No session match the saved session ID",
-      },
-      400,
-    );
-  }
-
-  const tokenURL = new URL(c.env.MAL_BASE_URL);
-  tokenURL.pathname = "/v1/oauth2/token";
-
-  try {
-    const response = await fetch(tokenURL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body: new URLSearchParams({
-        client_id: c.env.MAL_CLIENT_ID,
-        grant_type: "authorization_code",
-        code: authorizationCode,
-        code_verifier: session.codeVerifier,
-        redirect_uri: session.redirectURL,
-      }),
-    });
-
-    if (!response.ok) {
-      return c.json(
-        { error: `MAL token exchange failed` },
-        response.status as ContentfulStatusCode,
-      );
-    }
-
-    const body: { access_token: string; refresh_token: string } =
-      await response.json();
-
-    await sessionStore().setTokens(
-      sessionID,
-      body.access_token,
-      body.refresh_token,
-    );
-  } catch {
-    return c.json(
-      {
-        error: "A network error occurred while exchanging the access token.",
-      },
-      502,
-    );
-  }
-
-  return c.text("Access token received. You can return to KOReader.");
+app.get("/oauth/callback/mal", async (c) => {
+  return MALOAuthCallback(c, sessionStore);
 });
 
 app.get("/device", (c) => c.html(String(PairPage({}))));

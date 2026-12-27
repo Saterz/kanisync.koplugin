@@ -1,0 +1,83 @@
+import type { Context } from "hono";
+import type { SessionStore } from "../session";
+import { getCookie } from "hono/cookie";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+
+export async function AniListOAuthCallback(
+  c: Context<{ Bindings: Env }>,
+  sessionStore: () => DurableObjectStub<SessionStore>,
+) {
+  const authorizationCode = c.req.query("code");
+  if (!authorizationCode) {
+    return c.text("Missing authorization code", 400);
+  }
+
+  const sessionID = getCookie(c, "session-id");
+  if (!sessionID) {
+    return c.json(
+      {
+        error: "No active session. Pair the device first.",
+      },
+      401,
+    );
+  }
+
+  const session = await sessionStore().get(sessionID);
+  if (!session) {
+    return c.json(
+      {
+        error: "No session match the saved session ID",
+      },
+      400,
+    );
+  }
+
+  if (session.provider !== "anilist") {
+    return c.json(
+      {
+        error: "Incompatible provider callback",
+      },
+      400,
+    );
+  }
+
+  const tokenURL = new URL(c.env.ANILIST_BASE_URL);
+  tokenURL.pathname = "/api/v2/oauth/token";
+
+  try {
+    const response = await fetch(tokenURL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        client_id: c.env.ANILIST_CLIENT_ID,
+        client_secret: c.env.ANILIST_CLIENT_SECRET,
+        redirect_uri: session.redirectURL,
+        code: authorizationCode,
+      }),
+    });
+
+    if (!response.ok) {
+      return c.json(
+        { error: `AniList token exchange failed` },
+        response.status as ContentfulStatusCode,
+      );
+    }
+
+    const body: { access_token: string } = await response.json();
+
+    await sessionStore().setTokens(sessionID, body.access_token);
+  } catch {
+    return c.json(
+      {
+        error: "A network error occurred while exchanging the access token.",
+      },
+      502,
+    );
+  }
+
+  return c.text("Access token received. You can return to KOReader.");
+}
