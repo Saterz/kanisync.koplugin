@@ -12,6 +12,8 @@ local Constants = {
 
     ANILIST_API_URL = "https://graphql.anilist.co",
 
+    OAUTH_BRIDGE_SERVER_URL = "http://localhost:5173",
+
     SCORE_FORMATS = {
         POINT_100 = {
             minimum = 0,

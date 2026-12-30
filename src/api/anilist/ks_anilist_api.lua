@@ -1,9 +1,16 @@
 local https = require("ssl.https")
 local ltn12 = require("ltn12")
 local JSON = require("rapidjson")
+local UIManager = require("ui/uimanager")
+local ffiUtil = require("ffi/util")
+local T = ffiUtil.template
+local _ = require("gettext")
 
-local Common = require("api/ks_api_common")
 local Constants = require("ks_constants")
+local Helpers = require("ks_helpers")
+local Messages = require("ui/ks_messages")
+local OAuth = require("api/oauth/ks_oauth_api")
+local QRDialog = require("ui/dialogs/ks_qr_dialog")
 
 local AniListAPI = {}
 AniListAPI.__index = AniListAPI
@@ -19,6 +26,77 @@ end
 function AniListAPI:init(token, filter_adult_content)
     self.token = token
     self.filter_adult_content = filter_adult_content ~= false
+    self.oauth = OAuth:new()
+end
+
+---Starts an AniList OAuth login flow and shows a pairing dialog.
+---@param on_success? fun(tokens: { access_token: string, refresh_token: string? })
+---@param check_interval number?
+function AniListAPI:login(on_success, check_interval)
+    check_interval = check_interval or 5
+    local success, error_message, pairing_code = self.oauth:createSession("anilist")
+
+    if not success and error_message then
+        Messages.ephemeralMessage(error_message)
+        return
+    end
+
+    if not pairing_code then
+        Messages.ephemeralMessage("Missing pairing code")
+        return
+    end
+
+    local dialog
+
+    local function getToken()
+        local tokens, poll_error = self.oauth:pollSession()
+        if poll_error then
+            if string.find(poll_error, "No active OAuth session") then
+                UIManager:unschedule(getToken)
+                UIManager:close(dialog)
+                Messages.ephemeralMessage(poll_error)
+                return
+            end
+            Messages.ephemeralMessage(poll_error)
+            UIManager:unschedule(getToken)
+            UIManager:scheduleIn(check_interval, getToken)
+            return
+        end
+        if not tokens then
+            UIManager:unschedule(getToken)
+            UIManager:scheduleIn(check_interval, getToken)
+            return
+        end
+        UIManager:unschedule(getToken)
+        UIManager:close(dialog)
+        if on_success then
+            on_success(tokens)
+        end
+    end
+
+    dialog = QRDialog:new {
+        title = _("AniList login"),
+        qr_text = Constants.OAUTH_BRIDGE_SERVER_URL,
+        text = T(_("Visit %1\nPairing code: %2"), Constants.OAUTH_BRIDGE_SERVER_URL.."/device", pairing_code),
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "close",
+                    callback = function()
+                        UIManager:unschedule(getToken)
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = _("Check authorization"),
+                    callback = getToken,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    UIManager:scheduleIn(check_interval, getToken)
 end
 
 ---@param query string
@@ -60,7 +138,7 @@ function AniListAPI:request(query, variables)
     local success, decoded = pcall(JSON.decode, response_string)
 
     if success and type(decoded) == "table" then
-        local result = Common:normalizeJsonNull(decoded)
+        local result = Helpers:normalizeJsonNull(decoded)
         if not result then
             return nil, "AniList didn't send a response"
         end

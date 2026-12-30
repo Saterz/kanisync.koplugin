@@ -1,6 +1,6 @@
 local _ = require("gettext")
 
-local TokenDialog = require("ui/dialogs/ks_token_dialog")
+local Providers = require("ui/menus/ks_providers")
 local AutoLinkFolders = require("ui/menus/ks_auto_link_folders")
 
 local SettingsMenu = {}
@@ -31,11 +31,8 @@ function SettingsMenu.settingsMenu(plugin)
     local menu = {}
 
     table.insert(menu, {
-        text = _("Update AniList token"),
-        keep_menu_open = true,
-        callback = function()
-            TokenDialog.updateTokenDialog(plugin)
-        end
+        text = _("Providers"),
+        sub_item_table = Providers.providersMenu(plugin),
     })
     table.insert(menu, {
         text = _("Auto-link folders"),
