@@ -1,8 +1,8 @@
-import { Hono } from "hono";
+import { Context, Hono } from "hono";
 import { PairPage } from "./pair/index.tsx";
-import { setCookie } from "hono/cookie";
+import { deleteCookie, setCookie } from "hono/cookie";
 import { exports } from "cloudflare:workers";
-import { SessionStore } from "./session.ts";
+import { SessionStore, type Session } from "./session.ts";
 import { MALOAuthCallback } from "./provider/mal.ts";
 import { AniListOAuthCallback } from "./provider/anilist.ts";
 
@@ -39,6 +39,24 @@ function generatePairingCode(): string {
   return Array.from(random, (byte) => alphabet[byte % alphabet.length]).join(
     "",
   );
+}
+
+async function authenticateSession(
+  c: Context<{ Bindings: Env }>,
+  session: Session,
+) {
+  const pollingSecret = c.req
+    .header("Authorization")
+    ?.replace(/^Bearer\s+/i, "");
+
+  if (
+    !pollingSecret ||
+    (await hashSecret(pollingSecret)) !== session.pollingSecretHash
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 app.post("/session/new", async (c) => {
@@ -130,14 +148,7 @@ app.get("/session/:id/retrieve", async (c) => {
     );
   }
 
-  const pollingSecret = c.req
-    .header("Authorization")
-    ?.replace(/^Bearer\s+/i, "");
-
-  if (
-    !pollingSecret ||
-    (await hashSecret(pollingSecret)) !== session.pollingSecretHash
-  ) {
+  if (!(await authenticateSession(c, session))) {
     return c.json(
       {
         error: "Invalid polling secret",
@@ -161,6 +172,28 @@ app.get("/session/:id/retrieve", async (c) => {
   }
 
   return c.body(null);
+});
+
+app.post("/session/:id/cancel", async (c) => {
+  const sessionID = c.req.param("id");
+  const session = await sessionStore().get(sessionID);
+  if (!session) {
+    return c.body(null, 204);
+  }
+
+  if (!(await authenticateSession(c, session))) {
+    return c.json(
+      {
+        error: "Invalid polling secret",
+      },
+      401,
+    );
+  }
+
+  await sessionStore().delete(sessionID);
+  deleteCookie(c, "session-id");
+
+  return c.body(null, 204);
 });
 
 app.get("/oauth/callback/anilist", async (c) => {
