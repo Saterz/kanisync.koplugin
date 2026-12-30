@@ -3,7 +3,7 @@ import { PairPage } from "./pair/index.tsx";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { exports } from "cloudflare:workers";
 import { SessionStore, type Session } from "./session.ts";
-import { MALOAuthCallback } from "./provider/mal.ts";
+import { MALOAuthCallback, MALRefreshToken } from "./provider/mal.ts";
 import { AniListOAuthCallback } from "./provider/anilist.ts";
 
 export { SessionStore };
@@ -202,6 +202,10 @@ app.get("/oauth/callback/anilist", async (c) => {
 
 app.get("/oauth/callback/mal", async (c) => {
   return MALOAuthCallback(c, sessionStore);
+});
+
+app.post("/oauth/refresh/mal", async (c) => {
+  return MALRefreshToken(c);
 });
 
 app.get("/device", (c) => c.html(String(PairPage({}))));
