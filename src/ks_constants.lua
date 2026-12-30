@@ -8,7 +8,7 @@ local Constants = {
     SETTINGS_PATH = settings_dir .. "/settings.lua",
 
     ANILIST_TOKEN_PATH = settings_dir .. "/anilist_token.key",
-    MAL_TOKEN_PATH = settings_dir .. "/mal_token.key",
+    MAL_CREDENTIALS_PATH = settings_dir .. "/mal_credentials.json",
 
     ANILIST_API_URL = "https://graphql.anilist.co",
 

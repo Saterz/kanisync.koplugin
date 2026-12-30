@@ -27,7 +27,7 @@ local function MALMenu(plugin)
             keep_menu_open = true,
             callback = function()
                 plugin.api.mal:login(function(tokens)
-                    plugin.auth:setToken("mal", tokens.access_token)
+                    plugin.auth:setToken("mal", tokens.access_token, tokens.refresh_token)
                 end)
             end,
         },

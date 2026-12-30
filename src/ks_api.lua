@@ -9,18 +9,18 @@ local MyAnimeListAPI = require("api/myanimelist/ks_myanimelist_api")
 local KanisyncAPI = {}
 KanisyncAPI.__index = KanisyncAPI
 
-function KanisyncAPI:new(anilist_token, mal_token, filter_adult_content)
+function KanisyncAPI:new(anilist_token, mal_credentials, filter_adult_content)
     local obj = setmetatable({}, self)
-    obj:init(anilist_token, mal_token, filter_adult_content)
+    obj:init(anilist_token, mal_credentials, filter_adult_content)
     return obj
 end
 
 ---@param anilist_token string?
----@param mal_token string?
+---@param mal_credentials { access_token: string, refresh_token: string? }?
 ---@param filter_adult_content boolean
-function KanisyncAPI:init(anilist_token, mal_token, filter_adult_content)
+function KanisyncAPI:init(anilist_token, mal_credentials, filter_adult_content)
     self.anilist = AniListAPI:new(anilist_token, filter_adult_content)
-    self.mal = MyAnimeListAPI:new(mal_token, filter_adult_content)
+    self.mal = MyAnimeListAPI:new(mal_credentials, filter_adult_content)
 end
 
 ---@param image_url string

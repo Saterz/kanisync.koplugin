@@ -2,6 +2,7 @@ local logger = require("logger")
 local UIManager = require("ui/uimanager")
 local NetworkMgr = require("ui/network/manager")
 local ffiUtil = require("ffi/util")
+local JSON = require("rapidjson")
 local T = ffiUtil.template
 local _ = require("gettext")
 
@@ -28,31 +29,70 @@ end
 ---@param provider "anilist" | "mal"
 ---@return string?
 function Auth:getToken(provider)
-    local token_path
     if provider == "anilist" then
-        token_path = Constants.ANILIST_TOKEN_PATH
+        local token_file = io.open(Constants.ANILIST_TOKEN_PATH, "r")
+        if not token_file then
+            logger.dbg("Kanisync | anilist_token.key is missing")
+            return
+        end
+
+        local token = token_file:read("*a")
+        token_file:close()
+
+        token = token and Helpers.trim(token)
+        if token and token ~= "" then
+            return token
+        end
+
+        logger.warn("Kanisync | No token found in anilist_token.key")
     elseif provider == "mal" then
-        token_path = Constants.MAL_TOKEN_PATH
+        local credentials = self:getMALCredentials()
+        return credentials and credentials.access_token or nil
     else
         logger.warn("Kanisync | Unknown provider: " .. tostring(provider))
         return
     end
+end
 
-    local token_file = io.open(token_path, "r")
-    if not token_file then
-        logger.dbg("Kanisync | " .. provider .. "_token.key is missing")
+---@return { access_token: string, refresh_token: string? }?
+function Auth:getMALCredentials()
+    local credentials_file = io.open(Constants.MAL_CREDENTIALS_PATH, "r")
+    if not credentials_file then
+        logger.dbg("Kanisync | mal_credentials.json is missing")
         return
     end
 
-    local token = token_file:read("*a")
-    token_file:close()
+    local content = credentials_file:read("*a")
+    credentials_file:close()
 
-    token = token and Helpers.trim(token)
-    if token and token ~= "" then
-        return token
+    if not content or content == "" then
+        logger.warn("Kanisync | No credentials found in mal_credentials.json")
+        return
     end
 
-    logger.warn("Kanisync | No token found in " .. provider .. "_token.key")
+    local success, decoded = pcall(JSON.decode, content)
+    if not success or type(decoded) ~= "table" then
+        logger.warn("Kanisync | Could not parse mal_credentials.json")
+        return
+    end
+
+    local access_token = type(decoded.access_token) == "string"
+        and Helpers.trim(decoded.access_token) or nil
+    if not access_token or access_token == "" then
+        logger.warn("Kanisync | No access token found in mal_credentials.json")
+        return
+    end
+
+    local refresh_token = type(decoded.refresh_token) == "string"
+        and Helpers.trim(decoded.refresh_token) or nil
+    if refresh_token == "" then
+        refresh_token = nil
+    end
+
+    return {
+        access_token = access_token,
+        refresh_token = refresh_token,
+    }
 end
 
 ---@param provider "anilist" | "mal"
@@ -72,25 +112,33 @@ end
 
 ---@param provider "anilist" | "mal"
 ---@param token string
-function Auth:setToken(provider, token)
+---@param refresh_token? string
+function Auth:setToken(provider, token, refresh_token)
     token = Helpers.trim(token or "")
 
-    local token_path
     if provider == "anilist" then
-        token_path = Constants.ANILIST_TOKEN_PATH
+        local token_file = assert(io.open(Constants.ANILIST_TOKEN_PATH, "wb"))
+        token_file:write(token)
+        token_file:close()
     elseif provider == "mal" then
-        token_path = Constants.MAL_TOKEN_PATH
+        refresh_token = refresh_token and Helpers.trim(refresh_token) or nil
+        local credentials = {
+            access_token = token,
+            refresh_token = refresh_token,
+        }
+        local credentials_file = assert(io.open(Constants.MAL_CREDENTIALS_PATH, "wb"))
+        credentials_file:write(JSON.encode(credentials))
+        credentials_file:close()
     else
         logger.warn("Kanisync | Unknown provider: " .. tostring(provider))
         return
     end
 
-    local token_file = assert(io.open(token_path, "wb"))
-    token_file:write(token)
-    token_file:close()
-
     self.plugin[provider .. "_token"] = token
     self.plugin.api[provider].token = token
+    if provider == "mal" then
+        self.plugin.api.mal.refresh_token = refresh_token
+    end
     self.plugin[provider .. "_user"] = nil
     self.plugin.settings:delSetting(provider .. "_user"):flush()
 

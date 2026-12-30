@@ -91,7 +91,8 @@ function Kanisync:init()
     self.auth = Auth:new(self)
 
     self.anilist_token = self.auth:getToken("anilist")
-    self.mal_token = self.auth:getToken("mal")
+    local mal_credentials = self.auth:getMALCredentials()
+    self.mal_token = mal_credentials and mal_credentials.access_token or nil
 
     self.kanisync_ui = KanisyncUI:new(self)
     self.score_formats = Constants.SCORE_FORMATS
@@ -103,7 +104,7 @@ function Kanisync:init()
         filter_adult_content = true
     end
 
-    self.api = KanisyncAPI:new(self.anilist_token, self.mal_token, filter_adult_content)
+    self.api = KanisyncAPI:new(self.anilist_token, mal_credentials, filter_adult_content)
 
     self.anilist_user = self.settings:readSetting("anilist_user")
     self.mal_user = self.settings:readSetting("mal_user")
