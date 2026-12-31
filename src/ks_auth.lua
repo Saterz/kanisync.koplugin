@@ -55,7 +55,7 @@ function Auth:getToken(provider)
 end
 
 ---@return { access_token: string, refresh_token: string? }?
-function Auth:getMALCredentials()
+function Auth.getMALCredentials()
     local credentials_file = io.open(Constants.MAL_CREDENTIALS_PATH, "r")
     if not credentials_file then
         logger.dbg("Kanisync | mal_credentials.json is missing")

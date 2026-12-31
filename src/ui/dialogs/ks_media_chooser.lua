@@ -18,7 +18,7 @@ local getMediaTitle = MediaHelpers.getMediaTitle
 local renderCover = MediaHelpers.renderCover
 
 local MediaChooser = {}
-local CoverSlot = CenterContainer:extend{}
+local CoverSlot = CenterContainer:extend {}
 
 function CoverSlot:paintTo(bb, x, y)
     if self[1] then
@@ -32,8 +32,9 @@ end
 ---@param search_callback fun(search_query: string)
 ---@param cover_loader fun(url: string): string|nil
 ---@param on_loading_complete fun()
+---@param close_callback? fun()
 function MediaChooser.mediaChooser(media_list, search_query, select_callback, search_callback, cover_loader,
-                                 on_loading_complete)
+                                   on_loading_complete, close_callback)
     if #media_list == 0 then
         on_loading_complete()
         SearchDialog.searchDialog(search_query, search_callback, true)
@@ -79,7 +80,8 @@ function MediaChooser.mediaChooser(media_list, search_query, select_callback, se
                 callback = function()
                     UIManager:nextTick(function()
                         MediaPreview.previewMedia(media, function()
-                            MediaChooser.mediaChooser(media_list, search_query, select_callback, search_callback, cover_loader,
+                            MediaChooser.mediaChooser(media_list, search_query, select_callback, search_callback,
+                                cover_loader,
                                 on_loading_complete)
                         end, select_callback, cover_loader)
                     end)
@@ -168,6 +170,9 @@ function MediaChooser.mediaChooser(media_list, search_query, select_callback, se
                     end
                 end
                 Menu.onCloseWidget(menu)
+                if close_callback then
+                    close_callback()
+                end
             end,
         }
         on_loading_complete()

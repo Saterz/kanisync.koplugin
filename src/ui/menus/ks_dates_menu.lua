@@ -6,14 +6,17 @@ local datetime = require("datetime")
 local _ = require("gettext")
 local T = ffiUtil.template
 
+local Constants = require("ks_constants")
 local Messages = require("ui/ks_messages")
+local ProviderClient = require("ks_provider_client")
 
 local DatesMenu = {}
 
 ---@param plugin Kanisync
----@param anilist_data KanisyncEntry
-function DatesMenu.datesReadMenu(plugin, anilist_data)
-    local user_list_entry = anilist_data.user_list_entry
+---@param saved_media SavedMedia
+function DatesMenu.datesReadMenu(plugin, saved_media)
+    local media_list_entry = saved_media.media_list_entry
+    local provider_client = ProviderClient:new(plugin, saved_media.provider)
 
     local menu = {}
 
@@ -21,13 +24,11 @@ function DatesMenu.datesReadMenu(plugin, anilist_data)
 
     local function updateDate(values, success_message)
         NetworkMgr:runWhenOnline(function()
-            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
-                values)
+            local result, error = provider_client:push(media_list_entry.id, saved_media.id, values)
             if error or not result then
-                Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), Constants.PROVIDER_NAMES[saved_media.provider]))
                 return
             end
-            plugin:saveBookUserMetadata(result)
             Messages.ephemeralMessage(success_message)
         end)
     end
@@ -59,7 +60,7 @@ function DatesMenu.datesReadMenu(plugin, anilist_data)
             day = date.day or current_date.day,
 
             -- Required because DateTimeWidget defaults year_min to 2021.
-            year_min = anilist_data.start_date.year or 1900,
+            year_min = saved_media.start_date.year or 1900,
             year_max = current_date.year,
 
             ok_text = _("Save"),
@@ -74,9 +75,9 @@ function DatesMenu.datesReadMenu(plugin, anilist_data)
     end
 
     table.insert(menu, {
-        text = T(_("Started on: %1"), displayDate(user_list_entry.started_at)),
+        text = T(_("Started on: %1"), displayDate(media_list_entry.started_at)),
         callback = function()
-            local modal = datesReadDateTimeWidget("Started on", user_list_entry.started_at, function(selected_date)
+            local modal = datesReadDateTimeWidget("Started on", media_list_entry.started_at, function(selected_date)
                     updateDate({
                         startedAt = {
                             day = selected_date.day,
@@ -95,9 +96,9 @@ function DatesMenu.datesReadMenu(plugin, anilist_data)
     })
 
     table.insert(menu, {
-        text = T(_("Completed on: %1"), displayDate(user_list_entry.completed_at)),
+        text = T(_("Completed on: %1"), displayDate(media_list_entry.completed_at)),
         callback = function()
-            local modal = datesReadDateTimeWidget("Completed on", user_list_entry.completed_at, function(selected_date)
+            local modal = datesReadDateTimeWidget("Completed on", media_list_entry.completed_at, function(selected_date)
                     updateDate({
                         completedAt = {
                             day = selected_date.day,

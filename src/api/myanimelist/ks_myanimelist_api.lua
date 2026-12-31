@@ -100,8 +100,8 @@ local function normalizeMedia(mal)
             native = alternative_titles.ja,
         },
         format = MEDIA_TYPE_TO_FORMAT[mal.media_type],
-        chapters = mal.num_chapters,
-        volumes = mal.num_volumes,
+        chapters = mal.num_chapters ~= 0 and mal.num_chapters or nil,
+        volumes = mal.num_volumes ~= 0 and mal.num_volumes or nil,
         startDate = parseDate(mal.start_date),
         coverImage = {
             medium = main_picture.medium,
@@ -112,7 +112,7 @@ local function normalizeMedia(mal)
     }
 end
 
----@class MyAnimeListApi
+---@class MyAnimeListAPI
 local MyAnimeListAPI = {}
 MyAnimeListAPI.__index = MyAnimeListAPI
 

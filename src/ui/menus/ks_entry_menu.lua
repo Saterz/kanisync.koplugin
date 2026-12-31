@@ -5,74 +5,96 @@ local ffiUtil = require("ffi/util")
 local _ = require("gettext")
 local T = ffiUtil.template
 
+local Constants = require("ks_constants")
 local NoteDialog = require("ui/dialogs/ks_note_dialog")
 local ScoreDialog = require("ui/dialogs/ks_score_dialog")
 local Progress = require("ui/dialogs/ks_progress")
 local SearchDialog = require("ui/dialogs/ks_search_dialog")
 local Messages = require("ui/ks_messages")
 local DatesMenu = require("ui/menus/ks_dates_menu")
+local ProviderClient = require("ks_provider_client")
 local StatusMenu = require("ui/menus/ks_status_menu")
 local getStatusLabel = StatusMenu.getStatusLabel
 
+---@class EntryMenu
 local EntryMenu = {}
+EntryMenu.__index = EntryMenu
 
 ---@param plugin Kanisync
----@param anilist_data KanisyncEntry
-function EntryMenu.manageEntry(plugin, anilist_data)
-    local user_list_entry = anilist_data.user_list_entry
+---@param provider Providers
+---@return EntryMenu
+function EntryMenu:new(plugin, provider)
+    local obj = setmetatable({}, self)
+    obj:init(plugin, provider)
+    return obj
+end
 
-    local hasNotes = user_list_entry.notes ~= nil and user_list_entry.notes ~= ""
-    local hasScore = user_list_entry.score ~= nil
+---@param plugin Kanisync
+---@param provider Providers
+function EntryMenu:init(plugin, provider)
+    self.plugin = plugin
+    self.provider = provider
+    self.provider_client = ProviderClient:new(plugin, provider)
+end
+
+function EntryMenu:manageEntry()
+    local saved_media = self.plugin.media_cache:getSavedMediaFromBook(self.provider)
+    if not saved_media then
+        return
+    end
+
+    local saved_media_list_entry = saved_media.media_list_entry
+    local provider_name = Constants.PROVIDER_NAMES[self.provider]
+
+    local hasNotes = saved_media_list_entry.notes ~= nil and saved_media_list_entry.notes ~= ""
+    local hasScore = saved_media_list_entry.score ~= nil
     return {
         {
             text = _("Pull changes"),
             callback = function()
                 NetworkMgr:runWhenOnline(function()
-                    local id = anilist_data.id
-                    local media, error = plugin.api.anilist:getMedia(id)
+                    local media, error = self.provider_client:pull(saved_media.id)
                     if error or not media then
-                        Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                        Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), provider_name))
                         return
                     end
-
-                    plugin:saveBookAniListData(media)
-
-                    Messages.ephemeralMessage(_("Changes pulled from AniList."))
+                    Messages.ephemeralMessage(T(_("Changes pulled from %1."), provider_name))
                 end)
             end
         },
         {
             text = _("Progress"),
-            sub_item_table = Progress.progressMenu(plugin, anilist_data)
+            sub_item_table = Progress.progressMenu(self.plugin, saved_media)
         },
         {
-            text = user_list_entry.status and T(_("Reading status: %1"), getStatusLabel(user_list_entry.status)) or
+            text = saved_media_list_entry.status and
+                T(_("Reading status: %1"), getStatusLabel(saved_media_list_entry.status)) or
                 _("Reading status: Not in library"),
-            sub_item_table = StatusMenu.updateStatusMenu(plugin, anilist_data)
+            sub_item_table = StatusMenu.updateStatusMenu(self.plugin, saved_media)
         },
         {
             text = hasNotes and _("Edit note") or _("Add note"),
             callback = function()
-                NoteDialog.show(plugin, anilist_data, user_list_entry, hasNotes)
+                NoteDialog.show(self.plugin, saved_media, saved_media_list_entry, hasNotes)
             end
         },
         {
-            text = user_list_entry.score
+            text = saved_media_list_entry.score
                 and T(
                     _("Score: %1 / %2"),
-                    user_list_entry.score,
-                    plugin.score_formats[
-                    plugin.anilist_user.mediaListOptions.scoreFormat
+                    saved_media_list_entry.score,
+                    self.plugin.score_formats[
+                    self.plugin[self.provider .. "_user"].scoreFormat
                     ].maximum
                 )
                 or _("Score: Not rated"),
             callback = function()
-                ScoreDialog.show(plugin, anilist_data, user_list_entry, hasScore)
+                ScoreDialog.show(self.plugin, saved_media, saved_media_list_entry, hasScore)
             end
         },
         {
             text = _("Dates read"),
-            sub_item_table = DatesMenu.datesReadMenu(plugin, anilist_data)
+            sub_item_table = DatesMenu.datesReadMenu(self.plugin, saved_media)
         },
         {
             text = _("Change linked book"),
@@ -80,7 +102,7 @@ function EntryMenu.manageEntry(plugin, anilist_data)
             callback = function()
                 NetworkMgr:runWhenOnline(function()
                     SearchDialog.searchDialog("", function(query)
-                        plugin:linkBookToAniList(query)
+                        self.plugin:linkBookToProvider(self.provider, query)
                     end)
                 end)
             end,
@@ -91,11 +113,11 @@ function EntryMenu.manageEntry(plugin, anilist_data)
                 UIManager:show(ConfirmBox:new {
                     text = T(
                         _(
-                            'Unlink "%1" from this book?\n\nThis only removes the local link. The entry and reading progress on AniList will not be deleted.'),
-                        anilist_data.title),
+                            'Unlink "%1" from this book?\n\nThis only removes the local link. The entry and reading progress on %2 will not be deleted.'),
+                        saved_media.title, provider_name),
                     ok_text = _("Unlink"),
                     ok_callback = function()
-                        plugin:unlinkBook()
+                        self.plugin:unlinkBook(self.provider)
                         Messages.ephemeralMessage(_("Book unlinked"))
                     end,
                 })

@@ -6,19 +6,24 @@ local ffiUtil = require("ffi/util")
 local _ = require("gettext")
 local T = ffiUtil.template
 
+local Constants = require("ks_constants")
 local Messages = require("ui/ks_messages")
+local ProviderClient = require("ks_provider_client")
 
 local Progress = {}
 
 ---@param plugin Kanisync
-function Progress.progressMenu(plugin, anilist_data)
-    local user_list_entry = anilist_data.user_list_entry
+---@param saved_media SavedMedia
+function Progress.progressMenu(plugin, saved_media)
+    local media_list_entry = saved_media.media_list_entry
+    local provider_client = ProviderClient:new(plugin, saved_media.provider)
 
-    local chapter_text = anilist_data.chapters and T("Chapter %1 of %2", user_list_entry.progress, anilist_data.chapters) or
-        T("Chapter %1", user_list_entry.progress)
-    local volume_text = anilist_data.volumes and
-        T("Volume %1 of %2", user_list_entry.progress_volumes, anilist_data.volumes) or
-        T("Volume %1", user_list_entry.progress_volumes)
+    local chapter_text = saved_media.chapters
+        and T("Chapter %1 of %2", media_list_entry.chapters_progress, saved_media.chapters)
+        or T("Chapter %1", media_list_entry.chapters_progress)
+    local volume_text = saved_media.volumes
+        and T("Volume %1 of %2", media_list_entry.volumes_progress, saved_media.volumes)
+        or T("Volume %1", media_list_entry.volumes_progress)
 
     local function updateProgressSpinWidget(title_text, unit, value, value_max, callback)
         return SpinWidget:new {
@@ -38,16 +43,15 @@ function Progress.progressMenu(plugin, anilist_data)
         {
             text = _(chapter_text),
             callback = function()
-                local dialog = updateProgressSpinWidget("Chapter progress", "chapters", user_list_entry.progress,
-                    anilist_data.chapters, function(spin)
+                local dialog = updateProgressSpinWidget("Chapter progress", "chapters",
+                    media_list_entry.chapters_progress, saved_media.chapters, function(spin)
                         NetworkMgr:runWhenOnline(function()
-                            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
-                                { progress = spin.value })
+                            local result, error = provider_client:push(media_list_entry.id, saved_media.id,
+                                { chaptersProgress = spin.value })
                             if error or not result then
-                                Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                                Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), Constants.PROVIDER_NAMES[saved_media.provider]))
                                 return
                             end
-                            plugin:saveBookUserMetadata(result)
                             Messages.ephemeralMessage(_("Updated chapter progress"))
                         end)
                     end)
@@ -57,16 +61,15 @@ function Progress.progressMenu(plugin, anilist_data)
         {
             text = _(volume_text),
             callback = function()
-                local dialog = updateProgressSpinWidget("Volume progress", "volumes", user_list_entry.progress_volumes,
-                    anilist_data.volumes, function(spin)
+                local dialog = updateProgressSpinWidget("Volume progress", "volumes",
+                    media_list_entry.volumes_progress, saved_media.volumes, function(spin)
                         NetworkMgr:runWhenOnline(function()
-                            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
-                                { progressVolumes = spin.value })
+                            local result, error = provider_client:push(media_list_entry.id, saved_media.id,
+                                { volumesProgress = spin.value })
                             if error or not result then
-                                Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                                Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), Constants.PROVIDER_NAMES[saved_media.provider]))
                                 return
                             end
-                            plugin:saveBookUserMetadata(result)
                             Messages.ephemeralMessage(_("Updated volume progress"))
                         end)
                     end)
@@ -79,24 +82,23 @@ function Progress.progressMenu(plugin, anilist_data)
 end
 
 ---@param plugin Kanisync
----@param anilist_data table
+---@param saved_media SavedMedia
 ---@param progress_scope
 ---| "both"
 ---| "chapter"
 ---| "volume"
 ---@param close_callback? function
-function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, close_callback)
-    local user_list_entry = anilist_data.user_list_entry
+function Progress.progressUpdatePrompt(plugin, saved_media, progress_scope, close_callback)
+    local media_list_entry = saved_media.media_list_entry
+    local provider_client = ProviderClient:new(plugin, saved_media.provider)
 
     local function updateProgress(values)
         NetworkMgr:runWhenOnline(function()
-            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id, anilist_data.id,
-                values)
+            local result, error = provider_client:push(media_list_entry.id, saved_media.id, values)
             if error or not result then
-                Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), Constants.PROVIDER_NAMES[saved_media.provider]))
                 return
             end
-            plugin:saveBookUserMetadata(result)
             Messages.ephemeralMessage(_("Updated reading progress"))
         end)
     end
@@ -104,26 +106,26 @@ function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, clo
     local widget
     if progress_scope == "both" then
         widget = DoubleSpinWidget:new {
-            title_text = T(_("Linked to %1. Update progress?"), anilist_data.title),
+            title_text = T(_("Linked to %1. Update progress?"), saved_media.title),
 
             left_text = _("Chapter progress"),
-            left_value = user_list_entry.progress,
+            left_value = media_list_entry.chapters_progress,
             left_min = 0,
-            left_max = anilist_data.chapters or math.huge,
+            left_max = saved_media.chapters or math.huge,
             left_step = 1,
             left_hold_step = 10,
 
             right_text = _("Volume progress"),
-            right_value = user_list_entry.progress_volumes,
+            right_value = media_list_entry.volumes_progress,
             right_min = 0,
-            right_max = anilist_data.volumes or math.huge,
+            right_max = saved_media.volumes or math.huge,
             right_step = 1,
             right_hold_step = 10,
 
             ok_text = _("Set"),
 
             callback = function(chapter_progress, volume_progress)
-                updateProgress({ progress = chapter_progress, progressVolumes = volume_progress })
+                updateProgress({ chaptersProgress = chapter_progress, volumesProgress = volume_progress })
             end,
             close_callback = close_callback,
         }
@@ -131,9 +133,9 @@ function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, clo
         widget = SpinWidget:new {
             title_text = _("Update chapter progress"),
 
-            value = user_list_entry.progress,
+            value = media_list_entry.chapters_progress,
             value_min = 0,
-            value_max = anilist_data.chapters or math.huge,
+            value_max = saved_media.chapters or math.huge,
             value_step = 1,
             value_hold_step = 10,
             precision = "%d",
@@ -142,7 +144,7 @@ function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, clo
             ok_text = _("Update"),
 
             callback = function(spin)
-                updateProgress({ progress = spin.value })
+                updateProgress({ chaptersProgress = spin.value })
             end,
             close_callback = close_callback,
         }
@@ -150,9 +152,9 @@ function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, clo
         widget = SpinWidget:new {
             title_text = _("Update volume progress"),
 
-            value = user_list_entry.progress_volumes,
+            value = media_list_entry.volumes_progress,
             value_min = 0,
-            value_max = anilist_data.volumes or math.huge,
+            value_max = saved_media.volumes or math.huge,
             value_step = 1,
             value_hold_step = 10,
             precision = "%d",
@@ -161,7 +163,7 @@ function Progress.progressUpdatePrompt(plugin, anilist_data, progress_scope, clo
             ok_text = _("Update"),
 
             callback = function(spin)
-                updateProgress({ progressVolumes = spin.value }, _("Updated volume progress"))
+                updateProgress({ volumesProgress = spin.value })
             end,
             close_callback = close_callback,
         }

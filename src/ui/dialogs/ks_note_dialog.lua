@@ -1,18 +1,27 @@
 local UIManager = require("ui/uimanager")
 local InputDialog = require("ui/widget/inputdialog")
 local NetworkMgr = require("ui/network/manager")
-local Messages = require("ui/ks_messages")
+local ffiUtil = require("ffi/util")
 local _ = require("gettext")
+local T = ffiUtil.template
+
+local Constants = require("ks_constants")
+local Messages = require("ui/ks_messages")
+local ProviderClient = require("ks_provider_client")
 
 local NoteDialog = {}
 
 ---@param plugin Kanisync
-function NoteDialog.show(plugin, anilist_data, user_list_entry, hasNotes)
-    local search_query = user_list_entry.notes
+---@param saved_media SavedMedia
+---@param media_list_entry SavedMediaListEntry
+---@param hasNotes boolean
+function NoteDialog.show(plugin, saved_media, media_list_entry, hasNotes)
+    local provider_client = ProviderClient:new(plugin, saved_media.provider)
+    local search_query = media_list_entry.notes
     local dialog
     dialog = InputDialog:new {
         title = hasNotes and _("Edit note") or _("Add note"),
-        description = hasNotes and _("Edit your personal note for this AniList entry.") or _("Add a personal note to this AniList entry."),
+        description = hasNotes and _("Edit your personal note for this entry.") or _("Add a personal note to this entry."),
         input = search_query,
         buttons = {
             {
@@ -30,13 +39,12 @@ function NoteDialog.show(plugin, anilist_data, user_list_entry, hasNotes)
                         local query = dialog:getInputText()
                         UIManager:close(dialog)
                         NetworkMgr:runWhenOnline(function()
-                            local result, error = plugin.api.anilist:updateMediaList(user_list_entry.id,
-                                anilist_data.id, { notes = query })
+                            local result, error = provider_client:push(media_list_entry.id, saved_media.id,
+                                { notes = query })
                             if error or not result then
-                                Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                                Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), Constants.PROVIDER_NAMES[saved_media.provider]))
                                 return
                             end
-                            plugin:saveBookUserMetadata(result)
                             Messages.ephemeralMessage(_("Updated personal note"))
                         end)
                     end,

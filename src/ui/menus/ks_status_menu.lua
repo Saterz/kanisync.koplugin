@@ -1,7 +1,11 @@
 local NetworkMgr = require("ui/network/manager")
+local ffiUtil = require("ffi/util")
 local _ = require("gettext")
+local T = ffiUtil.template
 
+local Constants = require("ks_constants")
 local Messages = require("ui/ks_messages")
+local ProviderClient = require("ks_provider_client")
 
 local StatusMenu = {}
 
@@ -24,12 +28,15 @@ local function getStatusLabel(value)
 end
 
 ---@param plugin Kanisync
----@param anilist_data KanisyncEntry
-function StatusMenu.updateStatusMenu(plugin, anilist_data)
+---@param saved_media SavedMedia
+function StatusMenu.updateStatusMenu(plugin, saved_media)
+    local media_list_entry = saved_media.media_list_entry
+    local provider_client = ProviderClient:new(plugin, saved_media.provider)
+
     ---@type table
     local status_items = {}
     ---@type ReadingStatus
-    local selected_status = anilist_data.user_list_entry.status
+    local selected_status = media_list_entry.status
     for status_index = 1, #statuses do
         local status = statuses[status_index]
         table.insert(status_items, {
@@ -48,14 +55,12 @@ function StatusMenu.updateStatusMenu(plugin, anilist_data)
         text = _("Save"),
         callback = function()
             NetworkMgr:runWhenOnline(function()
-                local result, error = plugin.api.anilist:updateMediaList(anilist_data.user_list_entry.id, anilist_data
-                    .id,
+                local result, error = provider_client:push(media_list_entry.id, saved_media.id,
                     { status = selected_status })
                 if error or not result then
-                    Messages.ephemeralMessage(error or _("AniList returned an invalid response"))
+                    Messages.ephemeralMessage(error or T(_("%1 returned an invalid response."), Constants.PROVIDER_NAMES[saved_media.provider]))
                     return
                 end
-                plugin:saveBookUserMetadata(result)
                 Messages.ephemeralMessage(_("Updated reading status"))
             end)
         end

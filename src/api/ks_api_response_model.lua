@@ -32,7 +32,7 @@
 ---A media item (manga, novel, etc.) returned by a provider.
 ---@class Media
 ---@field id integer The provider-specific media ID.
----@field title { userPreferred?: string, english?: string, romaji?: string, native?: string } The media's titles.
+---@field title { userPreferred?: string, english?: string, romaji?: string, native: string } The media's titles.
 ---@field format? MediaFormat The publication format.
 ---@field chapters? integer The total number of chapters.
 ---@field volumes? integer The total number of volumes.

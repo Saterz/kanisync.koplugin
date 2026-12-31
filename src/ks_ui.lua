@@ -20,13 +20,12 @@ function KanisyncUI:init(plugin)
     self.plugin = plugin
 end
 
----@param anilist_data KanisyncEntry?
-function KanisyncUI:main_menu(anilist_data)
-    return MainMenu.main_menu(self.plugin, anilist_data)
+function KanisyncUI:main_menu()
+    return MainMenu.main_menu(self.plugin)
 end
 
-function KanisyncUI:progressUpdatePrompt(anilist_data, progress_scope, close_callback)
-    return Progress.progressUpdatePrompt(self.plugin, anilist_data, progress_scope, close_callback)
+function KanisyncUI:progressUpdatePrompt(saved_media, progress_scope, close_callback)
+    return Progress.progressUpdatePrompt(self.plugin, saved_media, progress_scope, close_callback)
 end
 
 KanisyncUI.mediaChooser = MediaChooser.mediaChooser

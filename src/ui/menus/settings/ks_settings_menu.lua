@@ -1,7 +1,6 @@
 local _ = require("gettext")
 
-local Providers = require("ui/menus/ks_providers")
-local AutoLinkFolders = require("ui/menus/ks_auto_link_folders")
+local AutoLinkFolders = require("ui/menus/settings/ks_auto_link_folders")
 
 local SettingsMenu = {}
 
@@ -31,14 +30,10 @@ function SettingsMenu.settingsMenu(plugin)
     local menu = {}
 
     table.insert(menu, {
-        text = _("Providers"),
-        sub_item_table = Providers.providersMenu(plugin),
-    })
-    table.insert(menu, {
         text = _("Auto-link folders"),
         sub_item_table = AutoLinkFolders.autoLinkFoldersMenu(plugin),
         help_text = _(
-            "Books opened from an auto-link folder or its subfolders will automatically be searched on AniList.")
+            "Books opened from an auto-link folder or its subfolders will automatically be searched on the selected providers.")
     })
     table.insert(menu, {
         text = _("Preferences"),

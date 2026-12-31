@@ -176,7 +176,7 @@ function QRDialog:onClose()
     return true
 end
 
-function QRDialog:onTapClose(arg, ges)
+function QRDialog:onTapClose(arg, ges) -- luacheck: ignore 212
     if ges.pos:notIntersectWith(self.movable.dimen) then
         self:onClose()
     end

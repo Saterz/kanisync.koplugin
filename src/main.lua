@@ -18,6 +18,8 @@ local Auth = require("ks_auth")
 local Constants = require("ks_constants")
 local KanisyncUI = require("ks_ui")
 local KanisyncAPI = require("ks_api")
+local MediaCache = require("ks_media_cache")
+local ProviderClient = require("ks_provider_client")
 
 ---@class Kanisync
 ---@field ui table KOReader UI instance injected by PluginLoader
@@ -85,8 +87,12 @@ function Kanisync:init()
     if lfs.attributes(Constants.SETTINGS_DIR, "mode") ~= "directory" then
         assert(lfs.mkdir(Constants.SETTINGS_DIR))
     end
+    if lfs.attributes(Constants.CACHE_DIR, "mode") ~= "directory" then
+        assert(lfs.mkdir(Constants.CACHE_DIR))
+    end
     self.migrateSettings()
     self.settings = LuaSettings:open(Constants.SETTINGS_PATH)
+    self.media_cache = MediaCache:new(self)
 
     self.auth = Auth:new(self)
 
@@ -115,7 +121,7 @@ function Kanisync:addToMainMenu(menu_items)
         text = _("Kanisync"),
         sorting_hint = "tools",
         sub_item_table_func = function()
-            return self.kanisync_ui:main_menu(self:getBookAniListData())
+            return self.kanisync_ui:main_menu()
         end
     }
 end
@@ -124,13 +130,47 @@ function Kanisync:isBookOpen()
     return self.ui.document and true or false
 end
 
-function Kanisync:getAutoLinkFolders()
-    local folders = self.settings:readSetting("auto_link_folders")
-    if type(folders) == "table" then
-        return folders
+---@return { folders: string[], enabled_providers: Providers[] }
+function Kanisync:getAutoLink()
+    local auto_link = self.settings:readSetting("auto_link")
+    if type(auto_link) ~= "table" then
+        auto_link = {}
     end
+    if type(auto_link.folders) ~= "table" then
+        auto_link.folders = {}
+    end
+    if type(auto_link.enabled_providers) ~= "table" then
+        auto_link.enabled_providers = {}
+        for provider_index, provider in ipairs(Constants.PROVIDERS) do
+            auto_link.enabled_providers[provider_index] = provider
+        end
+    end
+    return auto_link
+end
 
-    return {}
+function Kanisync:getAutoLinkFolders()
+    return self:getAutoLink().folders
+end
+
+---@return Providers[]
+function Kanisync:getAutoLinkProviders()
+    return self:getAutoLink().enabled_providers
+end
+
+
+---@return SavedMedia?
+function Kanisync:getFirstSavedMedia()
+    local links = self.media_cache:getBookLinks()
+    if not links then
+        return nil
+    end
+    for provider in pairs(links) do
+        local saved_media = self.media_cache:getSavedMediaFromBook(provider)
+        if saved_media then
+            return saved_media
+        end
+    end
+    return nil
 end
 
 -- ReaderUI dispatches events to its modules in array order. Place Kanisync
@@ -158,78 +198,6 @@ function Kanisync:prioritizeEndOfBookHandler()
     table.insert(self.ui, status_index, self)
 end
 
----@return KanisyncEntry?
-function Kanisync:getBookAniListData()
-    local anilist_data
-    if self:isBookOpen() then
-        anilist_data = self.ui.doc_settings:readSetting("kanisync")
-    end
-    return anilist_data
-end
-
-function Kanisync:saveBookAniListData(media)
-    local titles = media.title or {}
-    local title = titles.userPreferred
-        or titles.english
-        or titles.romaji
-        or titles.native
-    local user_list_entry = media.mediaListEntry or {}
-
-    local saved_setting = {
-        id = media.id,
-        title = title,
-        format = media.format,
-        chapters = media.chapters,
-        volumes = media.volumes,
-        start_date = media.startDate,
-
-        user_list_entry = {
-            id = user_list_entry.id,
-            status = user_list_entry.status,
-            score = user_list_entry.score,
-            notes = user_list_entry.notes,
-            --[[
-            We are setting the progress and volume progress values to 0 if they don't exist
-            as it's exactly what AniList does to new additions to the user's library
-            ]]
-            progress = user_list_entry.progress or 0,
-            progress_volumes = user_list_entry.progressVolumes or 0,
-            started_at = user_list_entry.startedAt,
-            completed_at = user_list_entry.completedAt,
-        },
-    }
-
-    self.ui.doc_settings:saveSetting("kanisync", saved_setting):flush()
-
-    return saved_setting
-end
-
----Updates the user metadata of the current book.
----@param user_metadata table
-function Kanisync:saveBookUserMetadata(user_metadata)
-    local anilist_data = self.ui.doc_settings:readSetting("kanisync")
-    if not anilist_data then
-        return
-    end
-
-    anilist_data.user_list_entry = {
-        id = user_metadata.id,
-        status = user_metadata.status,
-        score = user_metadata.score,
-        notes = user_metadata.notes,
-        --[[
-        We are setting the progress and volume progress values to 0 if they don't exist
-        as it's exactly what AniList does to new additions to the user's library
-        ]]
-        progress = user_metadata.progress or 0,
-        progress_volumes = user_metadata.progressVolumes or 0,
-        started_at = user_metadata.startedAt,
-        completed_at = user_metadata.completedAt,
-    }
-
-    self.ui.doc_settings:saveSetting("kanisync", anilist_data):flush()
-end
-
 ---@return { title: string?, metadata_title: string?, authors: string?, series: string?, series_index: number?, language: string?, keywords: string?, description: string?, filepath: string, pages: number }
 function Kanisync:getCurrentBookDetails()
     local props = self.ui.doc_props
@@ -249,70 +217,103 @@ function Kanisync:getCurrentBookDetails()
     }
 end
 
+---@param provider Providers
 ---@param search_query? string
-function Kanisync:linkBookToAniList(search_query)
-    local book_details = self:getCurrentBookDetails()
-
-    search_query = search_query
-        or book_details.series
-        or book_details.metadata_title
-        or book_details.title
-
-    if not search_query or search_query:match("^%s*$") then
-        self.kanisync_ui.ephemeralMessage(_("No title was found in the book metadata."))
-        return
+---@param on_complete? fun()
+function Kanisync:linkBookToProvider(provider, search_query, on_complete)
+    local completed = false
+    local function complete()
+        if completed then
+            return
+        end
+        completed = true
+        if on_complete then
+            on_complete()
+        end
     end
 
-    local loading_widget = self.kanisync_ui.showMessage(_("Loading..."))
+    local function search(refined_query)
+        local book_details = self:getCurrentBookDetails()
 
-    local function select_callback(media)
-        local anilist_data = self:saveBookAniListData(media)
-        self.kanisync_ui:progressUpdatePrompt(anilist_data, "both")
-    end
+        local query = refined_query
+            or book_details.series
+            or book_details.metadata_title
+            or book_details.title
 
-    local function search_callback(refined_query)
-        self:linkBookToAniList(refined_query)
-    end
+        if not query or query:match("^%s*$") then
+            self.kanisync_ui.ephemeralMessage(_("No title was found in the book metadata."))
+            complete()
+            return
+        end
 
-    local function cover_loader(cover_url)
-        return self.api.downloadImage(cover_url)
-    end
+        local loading_widget = self.kanisync_ui.showMessage(_("Loading..."))
 
-    local function on_loading_complete()
-        UIManager:close(loading_widget)
-    end
-    UIManager:tickAfterNext(function()
-        local media_list, error = self.api.anilist:searchMedia(search_query)
+        local function select_callback(media)
+            local saved_media = self.media_cache:saveMediaToBook(media, provider)
+            self.kanisync_ui:progressUpdatePrompt(saved_media, "both", complete)
+        end
 
-        if not media_list then
+        local function search_callback(refined_query2)
+            search(refined_query2)
+        end
+
+        local function cover_loader(cover_url)
+            return self.api.downloadImage(cover_url)
+        end
+
+        local function on_loading_complete()
             UIManager:close(loading_widget)
-            self.kanisync_ui.ephemeralMessage(error or _("An error occurred while fetching the media list."))
-            return
         end
+        UIManager:tickAfterNext(function()
+            local media_list, error = ProviderClient:new(self, provider):search(query)
 
-        if #media_list == 1 then
-            local media = media_list[1]
-            self.kanisync_ui.previewMedia(media, function()
-                self.kanisync_ui.mediaChooser(media_list, search_query, select_callback, search_callback, cover_loader,
-                    on_loading_complete)
-            end, select_callback, cover_loader)
-            on_loading_complete()
-            return
-        end
+            if not media_list then
+                UIManager:close(loading_widget)
+                self.kanisync_ui.ephemeralMessage(error or _("An error occurred while fetching the media list."))
+                complete()
+                return
+            end
 
-        self.kanisync_ui.mediaChooser(
-            media_list,
-            search_query,
-            select_callback,
-            search_callback,
-            cover_loader,
-            on_loading_complete
-        )
-    end)
+            if #media_list == 1 then
+                local media = media_list[1]
+                self.kanisync_ui.previewMedia(media, function()
+                    self.kanisync_ui.mediaChooser(media_list, query, select_callback, search_callback, cover_loader,
+                        on_loading_complete, complete)
+                end, select_callback, cover_loader)
+                on_loading_complete()
+                return
+            end
+
+            self.kanisync_ui.mediaChooser(
+                media_list,
+                query,
+                select_callback,
+                search_callback,
+                cover_loader,
+                on_loading_complete,
+                complete
+            )
+        end)
+    end
+
+    search(search_query)
 end
 
-function Kanisync:unlinkBook()
-    self.ui.doc_settings:delSetting("kanisync"):flush()
+---@param provider Providers
+function Kanisync:unlinkBook(provider)
+    if not self:isBookOpen() then
+        return
+    end
+    local links = self.media_cache:getBookLinks()
+    if not links then
+        return
+    end
+    links[provider] = nil
+    if next(links) then
+        self.ui.doc_settings:saveSetting("kanisync", links):flush()
+    else
+        self.ui.doc_settings:delSetting("kanisync"):flush()
+    end
 end
 
 function Kanisync:getTocEntry(location)
@@ -363,7 +364,7 @@ function Kanisync:onReaderReady()
 
     local document = self.ui.document
     local file = document and ffiUtil.realpath(document.file)
-    if not self.auth:hasToken("anilist") or self:getBookAniListData() or not file then
+    if not file then
         return
     end
 
@@ -379,12 +380,35 @@ function Kanisync:onReaderReady()
     end
     if not should_auto_link then return end
 
+    local providers = {}
+    for _, provider in ipairs(self:getAutoLinkProviders()) do
+        if self.auth:hasToken(provider) then
+            providers[#providers + 1] = provider
+        end
+    end
+    if #providers == 0 then
+        return
+    end
+
     UIManager:nextTick(function()
         NetworkMgr:runWhenOnline(function()
-            if not self.ui.document or self.ui.document ~= document or self:getBookAniListData() then
+            if not self.ui.document or self.ui.document ~= document then
                 return
             end
-            self:linkBookToAniList()
+            local function linkNext(index)
+                if index > #providers then
+                    return
+                end
+                local provider = providers[index]
+                if self.media_cache:getSavedMediaFromBook(provider) then
+                    linkNext(index + 1)
+                    return
+                end
+                self:linkBookToProvider(provider, nil, function()
+                    linkNext(index + 1)
+                end)
+            end
+            linkNext(1)
         end)
     end)
 end
@@ -447,17 +471,17 @@ local function isChapterTocEntry(toc_entry)
 end
 
 function Kanisync:handleChapterChange(toc_entry)
-    if not self.auth:hasToken("anilist") or not isChapterTocEntry(toc_entry) then
+    if not isChapterTocEntry(toc_entry) then
         return
     end
 
-    local anilist_data = self:getBookAniListData()
-    if not anilist_data then
+    local saved_media = self:getFirstSavedMedia()
+    if not saved_media then
         return
     end
 
     self.kanisync_ui:progressUpdatePrompt(
-        anilist_data,
+        saved_media,
         "chapter"
     )
 end
@@ -509,18 +533,18 @@ function Kanisync:onTocReset()
 end
 
 function Kanisync:onEndOfBook()
-    if self.end_of_book_handled or not self.auth:hasToken("anilist") then
+    if self.end_of_book_handled then
         return
     end
 
-    local anilist_data = self:getBookAniListData()
-    if not anilist_data then
+    local saved_media = self:getFirstSavedMedia()
+    if not saved_media then
         return
     end
 
     NetworkMgr:runWhenOnline(function()
         self.end_of_book_handled = true
-        self.kanisync_ui:progressUpdatePrompt(anilist_data, "both", function()
+        self.kanisync_ui:progressUpdatePrompt(saved_media, "both", function()
             if self.ui.status then
                 self.ui.status:onEndOfBook()
             end

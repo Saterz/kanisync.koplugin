@@ -9,6 +9,7 @@ local OAuth = require("api/oauth/ks_oauth_api")
 local OAuthLogin = require("api/oauth/ks_oauth_login")
 local Queries = require("api/anilist/ks_anilist_queries")
 
+---@class AniListAPI
 local AniListAPI = {}
 AniListAPI.__index = AniListAPI
 

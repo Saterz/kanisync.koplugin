@@ -1,11 +1,16 @@
 local DataStorage = require("datastorage")
 
 local settings_dir = DataStorage:getSettingsDir() .. "/Kanisync"
+local cache_dir = DataStorage:getDataDir() .. "/cache/Kanisync"
 
 local Constants = {
     LEGACY_SETTINGS_PATH = DataStorage:getSettingsDir() .. "/kanisync_settings.lua",
     SETTINGS_DIR = settings_dir,
     SETTINGS_PATH = settings_dir .. "/settings.lua",
+
+    CACHE_DIR = cache_dir,
+    ANILIST_CACHE_PATH = cache_dir .. "/anilist.lua",
+    MAL_CACHE_PATH = cache_dir .. "/mal.lua",
 
     ANILIST_TOKEN_PATH = settings_dir .. "/anilist_token.key",
     MAL_CREDENTIALS_PATH = settings_dir .. "/mal_credentials.json",
@@ -47,6 +52,9 @@ local Constants = {
             label = "3-point smiley",
         },
     },
+
+    ---@type Providers[]
+    PROVIDERS = {"anilist", "mal"},
     PROVIDER_NAMES = {
         anilist = "AniList",
         mal = "MyAnimeList",
