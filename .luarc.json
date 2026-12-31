@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "LuaJIT",
+  "workspace.library": [
+    "./koreader/frontend",
+    "./koreader/base",
+    "./koreader"
+  ],
+  "workspace.ignoreSubmodules": true,
+  "diagnostics.globals": [
+    "G_reader_settings",
+    "G_defaults"
+  ]
+}
