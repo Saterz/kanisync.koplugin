@@ -11,7 +11,6 @@ fi
 
 mkdir -p "dist/$PLUGIN_NAME"
 rsync -av \
-    --exclude="kani_config.lua" \
     --include="*/" \
     --include="*.lua" \
     --exclude="*" \
