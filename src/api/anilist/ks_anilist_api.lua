@@ -7,6 +7,7 @@ local Constants = require("ks_constants")
 local Helpers = require("ks_helpers")
 local OAuth = require("api/oauth/ks_oauth_api")
 local OAuthLogin = require("api/oauth/ks_oauth_login")
+local Queries = require("api/anilist/ks_anilist_queries")
 
 local AniListAPI = {}
 AniListAPI.__index = AniListAPI
@@ -23,6 +24,51 @@ function AniListAPI:init(token, filter_adult_content)
     self.token = token
     self.filter_adult_content = filter_adult_content ~= false
     self.oauth = OAuth:new()
+end
+
+local function normalizeFuzzyDate(date)
+    if type(date) ~= "table" then
+        return nil
+    end
+    return {
+        year = date.year,
+        month = date.month,
+        day = date.day,
+    }
+end
+
+local function normalizeMediaListEntry(entry)
+    if type(entry) ~= "table" then
+        return nil
+    end
+    return {
+        id = entry.id,
+        mediaId = entry.mediaId,
+        status = entry.status,
+        score = entry.score,
+        chaptersProgress = entry.progress,
+        volumesProgress = entry.progressVolumes,
+        ["repeat"] = entry["repeat"],
+        notes = entry.notes,
+        startedAt = normalizeFuzzyDate(entry.startedAt),
+        completedAt = normalizeFuzzyDate(entry.completedAt),
+        updatedAt = entry.updatedAt,
+    }
+end
+
+local function normalizeMedia(media)
+    return {
+        id = media.id,
+        title = media.title,
+        format = media.format,
+        chapters = media.chapters,
+        volumes = media.volumes,
+        startDate = normalizeFuzzyDate(media.startDate),
+        coverImage = media.coverImage,
+        isAdult = media.isAdult,
+        inLibrary = media.mediaListEntry ~= nil,
+        mediaListEntry = normalizeMediaListEntry(media.mediaListEntry),
+    }
 end
 
 ---Starts an AniList OAuth login flow and shows a pairing dialog.
@@ -90,55 +136,10 @@ function AniListAPI:request(query, variables)
     end
 end
 
+---@param media_id integer
+---@return Media|nil media
+---@return string|nil error
 function AniListAPI:getMedia(media_id)
-    local query = [[
-  query ($id: Int!, $isAdult: Boolean) {
-    Media(id: $id, type: MANGA, isAdult: $isAdult) {
-      id
-      isAdult
-      title {
-        userPreferred
-        romaji
-        english
-        native
-      }
-      format
-      chapters
-      volumes
-      startDate {
-        day
-        month
-        year
-      }
-      coverImage {
-        medium
-      }
-      mediaListEntry {
-        id
-        mediaId
-        status
-        score
-        progress
-        progressVolumes
-        repeat
-        notes
-        startedAt {
-          year
-          month
-          day
-        }
-        completedAt {
-          year
-          month
-          day
-        }
-        createdAt
-        updatedAt
-      }
-    }
-  }
-  ]]
-
     local variables = {
         id = media_id
     }
@@ -147,7 +148,7 @@ function AniListAPI:getMedia(media_id)
         variables.isAdult = false
     end
 
-    local result, error = self:request(query, variables)
+    local result, error = self:request(Queries.GET_MEDIA, variables)
 
     if error then
         return nil, error
@@ -156,64 +157,13 @@ function AniListAPI:getMedia(media_id)
         return nil, "AniList returned an invalid response"
     end
 
-    return result.data.Media
+    return normalizeMedia(result.data.Media)
 end
 
 ---@param search_query string
----@return table response
----@return nil error
----@overload fun(query: string, variables?: table): nil, string
+---@return Media[]|nil media_list
+---@return string|nil error
 function AniListAPI:searchMedia(search_query)
-    local query = [[
-  query ($search: String!, $isAdult: Boolean) {
-    Page(page: 1, perPage: 15) {
-      media(search: $search, type: MANGA, isAdult: $isAdult, sort: SEARCH_MATCH) {
-        id
-        isAdult
-        title {
-          userPreferred
-          romaji
-          english
-          native
-        }
-        format
-        chapters
-        volumes
-        startDate {
-          day
-          month
-          year
-        }
-        coverImage {
-          medium
-        }
-        mediaListEntry {
-          id
-          mediaId
-          status
-          score
-          progress
-          progressVolumes
-          repeat
-          notes
-          startedAt {
-            year
-            month
-            day
-          }
-          completedAt {
-            year
-            month
-            day
-          }
-          createdAt
-          updatedAt
-        }
-      }
-    }
-  }
-  ]]
-
     local variables = {
         search = search_query
     }
@@ -222,7 +172,7 @@ function AniListAPI:searchMedia(search_query)
         variables.isAdult = false
     end
 
-    local result, error = self:request(query, variables)
+    local result, error = self:request(Queries.SEARCH_MEDIA, variables)
 
     if error then
         return nil, error
@@ -231,26 +181,18 @@ function AniListAPI:searchMedia(search_query)
         return nil, "AniList returned an invalid response"
     end
 
-    return result.data.Page.media
+    local media_list = {}
+    for _, media in ipairs(result.data.Page.media) do
+        media_list[#media_list + 1] = normalizeMedia(media)
+    end
+
+    return media_list
 end
 
----@return table response
----@return nil error
----@overload fun(query: string, variables?: table): nil, string
+---@return User|nil user
+---@return string|nil error
 function AniListAPI:getUser()
-    local query = [[
-  query {
-    Viewer {
-      id
-      name
-      mediaListOptions {
-        scoreFormat
-      }
-    }
-  }
-  ]]
-
-    local result, error = self:request(query)
+    local result, error = self:request(Queries.GET_USER)
     if error then
         return nil, error
     end
@@ -258,14 +200,19 @@ function AniListAPI:getUser()
         return nil, "AniList returned an invalid response"
     end
 
-    return result.data.Viewer
+    local user = result.data.Viewer
+    return {
+        id = user.id,
+        name = user.name,
+        scoreFormat = user.mediaListOptions.scoreFormat
+    }
 end
 
 ---Creates or updates an AniList media-list entry.
 ---@param list_entry_id? integer Existing MediaList entry ID
 ---@param media_id? integer AniList media ID, used when no entry ID is available
 ---@param values MediaListUpdateValues Fields to update
----@return table|nil result Updated MediaList entry
+---@return MediaListEntry|nil result Updated MediaList entry
 ---@return string|nil error_message Request or response error
 function AniListAPI:updateMediaList(list_entry_id, media_id, values)
     if list_entry_id == nil and media_id == nil then
@@ -276,65 +223,6 @@ function AniListAPI:updateMediaList(list_entry_id, media_id, values)
         return nil, "Update values are required"
     end
 
-    local mutation = [[
-  mutation UpdateMediaListEntry(
-    $listEntryId: Int
-    $mediaId: Int
-    $status: MediaListStatus
-    $score: Float
-    $progress: Int
-    $progressVolumes: Int
-    $repeat: Int
-    $priority: Int
-    $private: Boolean
-    $notes: String
-    $hiddenFromStatusLists: Boolean
-    $customLists: [String]
-    $advancedScores: [Float]
-    $startedAt: FuzzyDateInput
-    $completedAt: FuzzyDateInput
-  ) {
-    SaveMediaListEntry(
-      id: $listEntryId
-      mediaId: $mediaId
-      status: $status
-      score: $score
-      progress: $progress
-      progressVolumes: $progressVolumes
-      repeat: $repeat
-      priority: $priority
-      private: $private
-      notes: $notes
-      hiddenFromStatusLists: $hiddenFromStatusLists
-      customLists: $customLists
-      advancedScores: $advancedScores
-      startedAt: $startedAt
-      completedAt: $completedAt
-    ) {
-      id
-      mediaId
-      status
-      score
-      progress
-      progressVolumes
-      repeat
-      notes
-      startedAt {
-        year
-        month
-        day
-      }
-      completedAt {
-        year
-        month
-        day
-      }
-      createdAt
-      updatedAt
-    }
-  }
-  ]]
-
     local variables = {
         listEntryId = list_entry_id,
 
@@ -343,20 +231,15 @@ function AniListAPI:updateMediaList(list_entry_id, media_id, values)
 
         status = values.status,
         score = values.score,
-        progress = values.progress,
-        progressVolumes = values.progressVolumes,
+        progress = values.chaptersProgress,
+        progressVolumes = values.volumesProgress,
         ["repeat"] = values.repeat_count,
-        priority = values.priority,
-        private = values.private,
         notes = values.notes,
-        hiddenFromStatusLists = values.hiddenFromStatusLists,
-        customLists = values.customLists,
-        advancedScores = values.advancedScores,
         startedAt = values.startedAt,
         completedAt = values.completedAt,
     }
 
-    local result, error = self:request(mutation, variables)
+    local result, error = self:request(Queries.UPDATE_MEDIA_LIST, variables)
 
     if error then
         return nil, error
@@ -365,7 +248,7 @@ function AniListAPI:updateMediaList(list_entry_id, media_id, values)
         return nil, "AniList returned an invalid response"
     end
 
-    return result.data.SaveMediaListEntry, nil
+    return normalizeMediaListEntry(result.data.SaveMediaListEntry), nil
 end
 
 return AniListAPI

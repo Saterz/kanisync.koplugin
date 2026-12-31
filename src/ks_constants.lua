@@ -11,6 +11,7 @@ local Constants = {
     MAL_CREDENTIALS_PATH = settings_dir .. "/mal_credentials.json",
 
     ANILIST_API_URL = "https://graphql.anilist.co",
+    MAL_API_URL = "https://api.myanimelist.net/v2",
 
     OAUTH_BRIDGE_SERVER_URL = "http://localhost:5173",
 
