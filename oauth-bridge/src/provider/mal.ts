@@ -2,7 +2,7 @@ import { getCookie } from "hono/cookie";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { SessionStore } from "../session";
-import { createFailHandler } from "./common";
+import { createFailHandler, USER_AGENT } from "./common";
 
 function malTokenURL(c: Context<{ Bindings: Env }>): URL {
   const tokenURL = new URL(c.env.MAL_BASE_URL);
@@ -68,6 +68,7 @@ export async function MALOAuthCallback(
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "application/json",
+        "User-Agent": USER_AGENT,
       },
       body: new URLSearchParams({
         client_id: c.env.MAL_CLIENT_ID,
@@ -122,6 +123,7 @@ export async function MALRefreshToken(c: Context<{ Bindings: Env }>) {
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "application/json",
+        "User-Agent": USER_AGENT,
       },
       body: new URLSearchParams({
         client_id: c.env.MAL_CLIENT_ID,

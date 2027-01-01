@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { SessionStore } from "../session";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { createFailHandler } from "./common";
+import { createFailHandler, USER_AGENT } from "./common";
 
 export async function AniListOAuthCallback(
   c: Context<{ Bindings: Env }>,
@@ -53,6 +53,7 @@ export async function AniListOAuthCallback(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        "User-Agent": USER_AGENT,
       },
       body: JSON.stringify({
         grant_type: "authorization_code",
