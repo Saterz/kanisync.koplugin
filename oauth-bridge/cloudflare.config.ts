@@ -5,6 +5,7 @@ export default defineConfig({
   worker: {
     name: "kanisync-oauth-bridge",
     compatibilityDate: "2027-01-01",
+    previewUrls: false,
     entrypoint,
     env: {
       MAL_BASE_URL: bindings.text("https://myanimelist.net"),
